@@ -2,22 +2,16 @@ import { h, useState, useEffect, useRef } from "../shared/react.js";
 import { apiJson } from "../api/client.js";
 import { Btn } from "./primitives.js";
 
-const modes = [
-  ["all", "全部预设", "所有预设均可使用 Purge，包括以后新建的预设。"],
-  [
-    "allowlist",
-    "白名单",
-    "只对勾选的预设生效。新建、未勾选和无法识别的预设都不启用。",
-  ],
-  [
-    "exclude",
-    "排除指定",
-    "勾选的预设不使用 Purge 的会话功能。新建预设默认启用，共享补丁仍影响整个宿主。",
-  ],
+import { diagnosticText, useT } from "../shared/locale.js";
+const modesFor = (t) => [
+  ["all", t("scope.all"), t("scope.allHint")],
+  ["allowlist", t("scope.allow"), t("scope.allowHint")],
+  ["exclude", t("scope.exclude"), t("scope.excludeHint")],
 ];
 const path = "/dsh-purge/presets";
 
 function ScopeRestart({ result, onClose }) {
+  const t = useT();
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -32,30 +26,114 @@ function ScopeRestart({ result, onClose }) {
       "aria-labelledby": "dshpp-scope-dialog-title",
       onCancel: onClose,
     },
-    h("h3", { id: "dshpp-scope-dialog-title" }, "已保存，请重启 DSH"),
+    h("h3", { id: "dshpp-scope-dialog-title" }, t("scope.restartTitle")),
+    h("p", null, t("scope.restored", { n: result.restored })),
     h(
       "p",
       null,
-      "已还原 " +
-        result.restored +
-        " 个宿主文件。白名单已保存，当前进程仍可能使用旧补丁。",
-    ),
-    h(
-      "p",
-      null,
-      result.surface === "desktop"
-        ? "请保存工作，完整退出 DSH 后再打开。macOS 请按 ⌘Q，Windows 请从系统托盘退出。"
-        : "请保存工作，停止并重启当前 DSH 服务。只刷新浏览器不会重新加载宿主文件。",
+      result.surface === "desktop" ? t("scope.desktop") : t("scope.web"),
     ),
     h(
       "div",
       { className: "dshpp-scope-actions" },
-      h(Btn, { kind: "primary", onClick: onClose }, "知道了，稍后重启"),
+      h(Btn, { kind: "primary", onClick: onClose }, t("scope.later")),
     ),
   );
 }
 
+function LiangShenControl({ active }) {
+  const t = useT();
+  const [state, setState] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const revision = useRef(0);
+  async function load() {
+    const current = ++revision.current;
+    setNotice("");
+    setState(null);
+    try {
+      const result = await apiJson("/dsh-purge/liangshen");
+      if (current === revision.current) setState(result);
+    } catch (e) {
+      if (current === revision.current) setNotice(diagnosticText(e.message));
+    }
+  }
+  useEffect(() => {
+    if (active && !busy) load();
+    return () => {
+      ++revision.current;
+    };
+  }, [active]);
+  async function toggle() {
+    if (!state || state.blocked || busy) return;
+    ++revision.current;
+    setBusy(true);
+    setNotice("");
+    try {
+      const next = await apiJson("/dsh-purge/liangshen", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: !state.installed }),
+      });
+      setState(next);
+      setNotice(next.restartRequired ? t("liangshen.restartNotice") : "");
+    } catch (e) {
+      setState(null);
+      setNotice(diagnosticText(e.message));
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!state && !notice) return null;
+  const label = !state
+    ? t("liangshen.state.failed")
+    : state.state === "unmanaged"
+      ? t("liangshen.state.unmanaged")
+      : state.errorDetail
+        ? t("liangshen.state.loadError")
+        : state.state === "enabled"
+          ? t("liangshen.state.enabled")
+          : state.state === "enabled-restart-pending"
+            ? t("liangshen.state.installedPending")
+            : state.state === "disabled-restart-pending"
+              ? t("liangshen.state.stillLoaded")
+              : t("liangshen.state.disabled");
+  return h(
+    "div",
+    { className: "dshpp-scope-info", style: { marginTop: "16px" } },
+    h("strong", null, t("liangshen.title")),
+    h("p", null, t("liangshen.desc")),
+    h(
+      "p",
+      { role: "status" },
+      t("liangshen.status", { label }) +
+        (state?.restartRequired ? t("liangshen.restartSuffix") : ""),
+    ),
+    state?.errorDetail &&
+      h("p", { role: "alert" }, diagnosticText(state.errorDetail)),
+    state?.blocked && h("p", { role: "status" }, diagnosticText(state.blocked)),
+    !state || state.blocked
+      ? h(
+          Btn,
+          { tiny: true, disabled: busy, onClick: load },
+          t("liangshen.recheck"),
+        )
+      : h(
+          Btn,
+          { tiny: true, disabled: busy, onClick: toggle },
+          busy
+            ? t("liangshen.busy")
+            : state.installed
+              ? t("liangshen.disable")
+              : t("liangshen.enable"),
+        ),
+    notice && h("p", { className: "dshpp-scope-muted" }, notice),
+  );
+}
+
 export function PresetSettings({ active, onStatus }) {
+  const t = useT();
+  const modes = modesFor(t);
   const [saved, setSaved] = useState(null);
   const [draft, setDraft] = useState(null);
   const [restart, setRestart] = useState(null);
@@ -103,14 +181,14 @@ export function PresetSettings({ active, onStatus }) {
         !response.config ||
         typeof response.base !== "string"
       )
-        throw Error(response?.error || "预设列表返回异常");
+        throw Error(response?.error || t("scope.invalidList"));
       if (
         submit &&
         (response.config.presetMode !== mode ||
           (showList &&
             JSON.stringify(response.config[key]) !== JSON.stringify(selected)))
       )
-        throw Error("返回的范围与选择不一致，请刷新核对。");
+        throw Error(t("scope.mismatch"));
       const transition = response.transition;
       if (
         submit &&
@@ -119,7 +197,7 @@ export function PresetSettings({ active, onStatus }) {
           !Number.isInteger(transition.restored) ||
           transition.restored < 0)
       )
-        throw Error("宿主未确认文件状态，请重启 DSH 并重新核对。");
+        throw Error(t("scope.unconfirmed"));
       setSaved(response);
       setDraft(response.config);
       setQuery("");
@@ -127,8 +205,8 @@ export function PresetSettings({ active, onStatus }) {
         if (transition?.restored > 0) setRestart(transition);
         setNotice({
           text: response.restart_required
-            ? "已保存，等待重启 DSH"
-            : "范围已保存，无需重启",
+            ? t("scope.waiting")
+            : t("scope.saved"),
         });
         window.dispatchEvent(new Event("purge-preset-saved"));
       }
@@ -136,7 +214,8 @@ export function PresetSettings({ active, onStatus }) {
       if (id === ticket.current)
         setNotice({
           error: true,
-          text: (submit ? "保存失败 · " : "读取失败 · ") + e.message,
+          text:
+            (submit ? t("scope.saveError") : t("scope.readError")) + e.message,
         });
     } finally {
       if (id === ticket.current) setBusy(false);
@@ -152,19 +231,41 @@ export function PresetSettings({ active, onStatus }) {
   }, [active]);
 
   function refresh() {
-    if (!dirty || window.confirm("刷新会放弃本页尚未保存的选择。继续刷新？"))
-      sync();
+    if (!dirty || window.confirm(t("scope.confirmRefresh"))) sync();
   }
   function change(values) {
     setDraft({ ...draft, ...values });
-    setNotice(null);
+    if (!notice?.error) setNotice(null);
   }
-  const roster = saved?.presets || [];
+  const roster = (saved?.presets || []).map((row) =>
+    row.mode ? { ...row, name: t("scope.mode." + row.mode) } : row,
+  );
+  const isInternalPreset = (row) =>
+    /-child-|:child:/.test(String(row.id || ""));
+  const primaryCount = roster.filter((row) => !isInternalPreset(row)).length;
   const idOf = (row) => (allow ? row.id : row.id.toLowerCase());
+  const internalCount = roster.length - primaryCount;
+  const checkedRows = showList
+    ? roster.filter((row) => selected.includes(idOf(row)) && !row.broken)
+    : [];
+  const checkedInternal = checkedRows.filter(isInternalPreset).length;
+  const counts = (primary, internal) =>
+    (showList
+      ? (allow ? t("scope.selected") : t("scope.excluded")) +
+        primary +
+        " / " +
+        primaryCount
+      : t("scope.total", { n: primaryCount })) +
+    (internalCount
+      ? " · " +
+        t("scope.internalCount", {
+          n: showList ? internal + " / " + internalCount : internalCount,
+        })
+      : "");
   const available = new Set(roster.map(idOf));
   const missing = (showList ? selected : [])
     .filter((id) => !available.has(id))
-    .map((id) => ({ id, name: id, broken: "已不在 DSH 列表中" }));
+    .map((id) => ({ id, name: id, broken: t("scope.removed") }));
   const matches = [...roster, ...missing].filter((row) =>
     [row.name, row.id].some((v) =>
       v.toLowerCase().includes(query.trim().toLowerCase()),
@@ -173,16 +274,15 @@ export function PresetSettings({ active, onStatus }) {
   const chosen = modes.find(([value]) => value === mode);
   return h(
     "section",
-    { className: "dshpp-panel dshpp-presets", "aria-label": "Agent 预设" },
+    { className: "dshpp-panel dshpp-presets", "aria-label": t("scope.agents") },
     h(
       "div",
       { className: "dshpp-scope-head" },
-      h("h3", { className: "dshpp-status-title" }, "生效范围"),
+      h("h3", { className: "dshpp-status-title" }, t("scope.title")),
       h(
         "div",
         { className: "dshpp-scope-actions" },
-        dirty && h("span", { className: "dshpp-scope-muted" }, "未保存"),
-        h(Btn, { disabled: busy, onClick: refresh }, "刷新预设"),
+        h(Btn, { disabled: busy, onClick: refresh }, t("scope.refresh")),
         h(
           Btn,
           {
@@ -190,23 +290,34 @@ export function PresetSettings({ active, onStatus }) {
             disabled: busy || (!dirty && !allow),
             onClick: () => sync(true),
           },
-          busy && saved ? "处理中…" : allow ? "保存并生效" : "保存范围",
+          busy && saved
+            ? t("scope.busy")
+            : allow
+              ? t("scope.apply")
+              : t("scope.save"),
         ),
       ),
     ),
     restart &&
       active &&
       h(ScopeRestart, { result: restart, onClose: () => setRestart(null) }),
-    notice &&
+    notice?.error &&
+      h("div", { role: "alert", className: "dshpp-warn" }, notice.text),
+    saved &&
       h(
         "div",
         {
-          role: notice.error ? "alert" : "status",
-          className: notice.error ? "dshpp-warn" : "dshpp-scope-ok",
+          role: "status",
+          className: "dshpp-scope-feedback dshpp-scope-muted",
+          "data-size": t("scope.waiting"),
         },
-        notice.text,
+        h(
+          "span",
+          { className: notice && !notice.error ? "dshpp-scope-ok" : undefined },
+          dirty ? t("scope.unsaved") : !notice?.error && notice?.text,
+        ),
       ),
-    !saved && busy && h("p", { role: "status" }, "正在读取 DSH 的 Agent 预设…"),
+    !saved && busy && h("p", { role: "status" }, t("scope.loading")),
     saved &&
       h(
         "div",
@@ -215,7 +326,7 @@ export function PresetSettings({ active, onStatus }) {
           "div",
           {
             role: "group",
-            "aria-label": "预设模式",
+            "aria-label": t("scope.mode"),
             className: "dshpp-scope-modes",
           },
           modes.map(([value, label]) =>
@@ -238,58 +349,49 @@ export function PresetSettings({ active, onStatus }) {
         h(
           "p",
           { className: "dshpp-scope-muted" },
-          chosen?.[2] || "配置异常，暂不启用任何预设。请选择有效模式并保存。",
+          chosen?.[2] || t("scope.invalid"),
         ),
         saved.config.enabled === false &&
-          h(
-            "p",
-            { className: "dshpp-warn" },
-            "提示词页的「启用注入」已关闭。保存范围不会打开总开关。",
-          ),
+          h("p", { className: "dshpp-warn" }, t("scope.disabled")),
+        showList &&
+          roster.some((row) => row.mode === "creator") &&
+          h("p", { className: "dshpp-scope-muted" }, t("scope.migration")),
         allow &&
           h(
             "div",
             { className: "dshpp-scope-info" },
-            h("strong", null, "按预设启用会话功能"),
-            h(
-              "p",
-              null,
-              "保存会保留已有桌面外壳修复，还原其他已核实的共享改动。审批、沙箱和共享工具沿用 DSH 设置。使用独占提示词的预设（complete）仍使用自己的提示词。",
-            ),
-            h(
-              "p",
-              null,
-              "未勾选的会话按 DSH 设置处理日志上传。历史消息会保留，切换范围后建议新建会话。",
-            ),
+            h("strong", null, t("scope.enable")),
+            h("p", null, t("scope.shared")),
+            h("p", null, t("scope.logs")),
             saved.restart_required &&
-              h(
-                "p",
-                { role: "status" },
-                "完整退出并重开 DSH 后，磁盘上的更改才会生效。",
-              ),
-            !dirty && h(Btn, { tiny: true, onClick: onStatus }, "查看宿主状态"),
+              h("p", { role: "status" }, t("scope.disk")),
+            h(
+              Btn,
+              { tiny: true, disabled: dirty || busy, onClick: onStatus },
+              t("scope.status"),
+            ),
           ),
         h(
           "div",
           { className: "dshpp-scope-toolbar" },
-          h("strong", null, "Agent 预设"),
+          h("strong", null, t("scope.agents")),
           h(
             "span",
-            { className: "dshpp-scope-muted" },
-            showList
-              ? (allow ? "已选 " : "已排除 ") +
-                  roster.filter(
-                    (row) => selected.includes(idOf(row)) && !row.broken,
-                  ).length +
-                  " / " +
-                  roster.length
-              : "共 " + roster.length + " 个",
+            {
+              className: "dshpp-scope-counts dshpp-scope-muted",
+              "data-size": counts(primaryCount, internalCount),
+            },
+            h(
+              "span",
+              null,
+              counts(checkedRows.length - checkedInternal, checkedInternal),
+            ),
           ),
           h("input", {
             type: "search",
             value: query,
-            placeholder: "搜索名称或 ID",
-            "aria-label": "搜索预设",
+            placeholder: t("scope.search"),
+            "aria-label": t("scope.searchLabel"),
             onChange: (e) => setQuery(e.target.value),
           }),
         ),
@@ -326,15 +428,33 @@ export function PresetSettings({ active, onStatus }) {
                 null,
                 h("strong", null, row.name),
                 row.name !== row.id && h("code", null, row.id),
+                row.mode === "chat" &&
+                  !row.hidden &&
+                  h(
+                    "div",
+                    { className: "dshpp-scope-muted" },
+                    t("scope.chatVisibility"),
+                  ),
+                row.hidden &&
+                  h(
+                    "div",
+                    { className: "dshpp-scope-muted" },
+                    t(
+                      row.mode === "creator" ? "scope.history" : "scope.hidden",
+                    ),
+                  ),
                 allow &&
                   row.completeObserved &&
                   h(
                     "div",
                     { className: "dshpp-scope-muted" },
-                    "本次运行中检测到独占提示词，DSH 仅提交了预设原文。",
+                    t("scope.exclusive"),
                   ),
               ),
-              row.isDefault && h("span", { className: "dshpp-chip" }, "默认"),
+              row.isDefault &&
+                h("span", { className: "dshpp-chip" }, t("scope.default")),
+              isInternalPreset(row) &&
+                h("span", { className: "dshpp-chip" }, t("scope.internal")),
               row.broken &&
                 h("span", { className: "dshpp-scope-muted" }, row.broken),
             );
@@ -343,18 +463,19 @@ export function PresetSettings({ active, onStatus }) {
             h(
               "p",
               { className: "dshpp-empty" },
-              query ? "没有匹配的预设" : "DSH 尚未返回任何预设。",
+              query ? t("scope.noMatch") : t("scope.empty"),
             ),
         ),
         showList &&
-          !selected.length &&
           h(
             "p",
-            { className: "dshpp-scope-muted" },
-            allow
-              ? "当前未勾选任何预设，所有会话均不启用 Purge。"
-              : "当前没有排除任何预设。",
+            {
+              className: "dshpp-scope-muted",
+              style: { visibility: selected.length ? "hidden" : "visible" },
+            },
+            allow ? t("scope.noneAllowed") : t("scope.noneExcluded"),
           ),
+        h(LiangShenControl, { active }),
       ),
   );
 }

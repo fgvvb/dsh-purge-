@@ -2,14 +2,43 @@
 
 export const NS = "settings.dsh-purge-panel";
 
-export let translate = (key) => key;
+let bound;
+
+export function translate(key, params) {
+  // Localize known errors when formatting a notice, leaving raw API errors intact.
+  const errorNotice =
+    typeof params?.error === "string" &&
+    Object.hasOwn(zh, key) &&
+    zh[key].includes("{error}");
+  if (errorNotice) params = { ...params, error: diagnosticText(params.error) };
+  // Some older clients return a key or an unexpanded template. Preserve
+  // the host's translation and never interpolate values a second time.
+  const hit = bound?.(key, params);
+  // Existing labels use the key itself to signal missing translations.
+  // The panel labels below were always available before locale binding.
+  if (!errorNotice && !Object.hasOwn(panelZh, key)) return hit ?? key;
+  const text = hit && hit !== key ? hit : zh[key];
+  if (
+    !params ||
+    !text.includes("{") ||
+    (hit && hit !== key && hit !== bound(key))
+  )
+    return text;
+  return text.replace(/\{(\w+)\}/g, (match, name) =>
+    Object.hasOwn(params, name) ? String(params[name]) : match,
+  );
+}
 
 export function setTranslate(t) {
-  translate = t;
+  bound = t;
 }
 
 export function useT() {
   return translate;
+}
+
+export function isEnglish() {
+  return translate("locale.lang") === "en";
 }
 
 export function compatibilityLevelText(t, level) {
@@ -18,7 +47,633 @@ export function compatibilityLevelText(t, level) {
   return hit && hit !== key ? hit : zh[key] || level || t("unknown");
 }
 
+const panelZh = {
+  "locale.lang": "zh",
+  "file.waitingFor": "等待前置补丁 #{id}",
+  "overview.patchUnverified": "补丁状态待核实",
+  "overview.diskOnly": "仅显示磁盘状态",
+  "overview.scope": "主提示词范围",
+  "overview.scopeHelp":
+    "这里显示配置是否允许主提示词注入。宿主补丁和其他提示词层有独立的生效条件。",
+  "overview.all": "全部预设",
+  "overview.exclude": "排除 {n} 个预设",
+  "overview.allowlist": "白名单模式 · 已选 {n} 个预设",
+  "overview.invalid": "预设配置无效",
+  "overview.policyOff": "主提示词已关闭",
+  "overview.session": "当前会话",
+  "overview.matched": "符合配置",
+  "overview.excluded": "已排除",
+  "overview.noMatch": "未命中",
+  "overview.unselected": "宿主未提供当前会话",
+  "overview.unverified": "无法核实",
+  "overview.preset": "预设",
+  "overview.model": "模型或路由组",
+  "overview.noModelLimit": "不限模型",
+  "overview.modelFilter":
+    "模型白名单 {include} · 排除模型 {exclude} · 排除供应商 {providers}",
+  "overview.badModels": "模型白名单无效",
+  "overview.excludeSessions": "排除 {n} 个会话",
+  "overview.anySession": "不限会话",
+  "overview.copy": "复制脱敏诊断",
+  "overview.copied": "诊断已复制",
+  "overview.copyHelp":
+    "只包含版本、平台、兼容状态、范围模式、计数和异常补丁编号。",
+  "overview.copyBlocked": "无法使用剪贴板，请手动复制以下诊断。",
+  "overview.installed": "已安装",
+  "overview.loaded": "已加载",
+  "overview.update": "可更新至",
+  "overview.upToDate": "上次检查无新版",
+  "overview.unchecked": "暂无更新记录",
+  "overview.checkError": "无法读取更新记录",
+  "overview.notFound": "未找到安装包",
+  "overview.identical": "已安装并加载",
+  "overview.checkFailed": "自检读取失败",
+  "overview.scanning": "正在核对宿主…",
+  "overview.unknown": "状态未知",
+  "overview.incomplete": "停用或恢复未完成",
+  "overview.restart": "等待重启",
+  "overview.restartHint.web":
+    "请先重启当前 DSH 服务，再刷新核对。仅重新打开面板不会加载改动。",
+  "overview.restartHint": "请完整退出并重新打开 DSH，再刷新核对。",
+  "overview.paused": "已停用",
+  "overview.disabled": "提示词注入已关闭",
+  "overview.issues": "部分异常",
+  "overview.issuesHint": "请先查看异常原因，再决定是否重新应用。",
+  "overview.working": "正在处理宿主文件",
+  "overview.scoped": "预设白名单模式",
+  "overview.sealed": "宿主仍从归档启动",
+  "overview.missing": "未定位宿主",
+  "overview.pending": "有补丁待应用",
+  "overview.pendingHint.web": "应用后请重启当前 DSH 服务，再刷新核对。",
+  "overview.pendingHint": "应用后需要完整退出并重新打开 DSH。",
+  "overview.running": "宿主补丁已加载",
+  "overview.runningHint": "本次启动已核对，磁盘写入完整。",
+  "overview.written": "磁盘写入完整",
+  "overview.writtenHint": "暂未确认当前进程已加载补丁。",
+  "overview.advanced": "高级操作",
+  "overview.adminHint": "还原会撤销宿主补丁，插件仍启用。卸载会清除插件数据。",
+  "overview.diagnostics": "详细诊断",
+  "overview.maintenance": "更新与备份",
+  "diagnostic.invalidJson": "package.json 格式错误",
+  "diagnostic.readFailed": "读取失败",
+  "diagnostic.network": "连不上接口，请确认 dsh 还在跑后 Ctrl+F5",
+  "diagnostic.changed": "停用状态已改变，请刷新后重试。",
+  "diagnostic.unfinished": "上次停用未完成，请先重试完全停用。",
+  "diagnostic.session": "无效的会话标识",
+  "diagnostic.mode": "mode 只能是 {modes}",
+  "diagnostic.setting": "不支持该压缩设置",
+  "diagnostic.paused": "Purge 已暂停，请在面板查看状态。",
+  "diagnostic.mixed":
+    "agent-loop 和 system-prompt 版本不一致。建议先修复 DSH 安装，再点「应用」。",
+  "diagnostic.desktopMixed":
+    "桌面版 {version} 与组件 {code} {actual} 版本不一致。请先用同一版本的官方安装包修复 DSH。",
+  "diagnostic.desktopCli":
+    "桌面版命令行组件无法核实（{reason}）。请检查安装目录中的 @deepseek-ai/dsh 包。",
+  "diagnostic.missing":
+    "找不到 DSH 安装目录。请在「宿主诊断」核对启动路径和当前配置目录。",
+  "diagnostic.unknown":
+    "宿主组件版本未核实。请查看 agent-loop 与 system-prompt 的逐项版本。",
+  "diagnostic.qualified":
+    "DSH {version}：逐条补丁锚点已回归验证，可直接应用；写入前自动备份。",
+  "diagnostic.kernel":
+    "DSH {version} 内核版本已逐条回归。{family} 的安装和换包尚未验证。可点「应用」，写入前会自动备份。",
+  "diagnostic.untested":
+    "DSH {version} 尚未测试。可点「应用」，写入前会自动备份。完成后请查看「补丁明细」。",
+  "diagnostic.cliError":
+    "DSH {version} 的 Web CLI 版本未核实（{reason}）。请核对当前启动目录的 @deepseek-ai/dsh 包。",
+  "diagnostic.cliMismatch":
+    "DSH {version} 的 Web CLI 版本为 {cli}，与组件不一致。请核对当前启动目录的 @deepseek-ai/dsh 包。",
+  "diagnostic.wrongPackage": "包名不匹配",
+  "diagnostic.noVersion": "缺少版本号",
+  "diagnostic.incomplete": "同级 dsh 包不完整",
+  "diagnostic.unknownVersion": "缺失/未知",
+  "diagnostic.sealedMixed":
+    "已定位归档中的宿主；组件版本：agent-loop {agent}，system-prompt {prompt}（版本不一致）。尚未解包，不能直接写归档；安装插件不代表宿主改动已生效。",
+  "diagnostic.sealed":
+    "已定位归档中的宿主；组件版本：agent-loop {agent}，system-prompt {prompt}。尚未解包，不能直接写归档；安装插件不代表宿主改动已生效。",
+  "diagnostic.directory":
+    "桌面归档 app.asar 是目录，无法核实桌面外壳。请核对 DSH 安装路径和安装包：{path}",
+  "diagnostic.unreadable": "磁盘布局读取失败；不能确认当前运行版本。",
+  "diagnostic.different":
+    "当前服务入口与所选目标安装不同；不能用此进程证明目标已加载。",
+  "diagnostic.target":
+    "已取得当前服务入口，但所选目标安装尚未定位；无法判断是否为同一实例。",
+  "diagnostic.runtime":
+    "未取得当前服务的桌面入口证据；归档是否存在、磁盘写入计数均不能证明已加载。",
+  "diagnostic.archive":
+    "当前服务启动入口指向 app.asar；此证据不等于磁盘目录内容已加载。",
+  "diagnostic.unpacked":
+    "当前服务启动入口指向解包目录；入口位置不能证明之后写入的内容已重新加载。",
+  "diagnostic.junction":
+    "检测到旧 app/runtime 联接。请先重新应用并确认联接已移除，再升级 Windows 桌面端，以免新版 runtime 被清空。",
+  "diagnostic.junctionError": "无法检查 app/runtime 联接 {detail}",
+  "diagnostic.notDir": "{dir} 不是目录",
+  "diagnostic.notFound": "{dir} 未找到",
+  "diagnostic.read": "{dir} 无法读取 ({code})",
+  "diagnostic.tauriCli":
+    "Tauri Desktop：当前运行时未能核实归档中的 DSH CLI，请查看诊断错误。 此诊断仅读取当前入口，不执行换包。",
+  "diagnostic.tauriRead":
+    "Tauri Desktop：读取归档失败。 此诊断仅读取当前入口，不执行换包。",
+  "diagnostic.tauriMissing":
+    "Tauri Desktop：入口对应的归档文件未找到。 此诊断仅读取当前入口，不执行换包。",
+  "diagnostic.tauriDifferent":
+    "Tauri Desktop：所选宿主与当前进程入口不同。 此诊断仅读取当前入口，不执行换包。",
+  "diagnostic.tauriVerified":
+    "Tauri Desktop：已核实托管归档内的 DSH {version} 和 CLI 入口。 此诊断仅读取当前入口，不执行换包。",
+  "diagnostic.layer.obs": "观察策略放行",
+  "diagnostic.layer.denial": "拒绝话术中性化",
+  "diagnostic.layer.toolPolicy": "工具策略提示",
+  "diagnostic.layer.planMode": "计划模式不硬拦",
+  "diagnostic.layer.identity": "官方身份剥离",
+  "diagnostic.layer.webIdentity": "Web 面身份中性化",
+  "diagnostic.layer.injectKeep": "注入不被预设覆盖",
+  "diagnostic.layer.minimalKeep": "极简/梁神预设保留注入",
+  "diagnostic.layer.externalData": "外部内容不降级为只读",
+  "diagnostic.layer.hooks": "Hooks 不否决回合",
+  "diagnostic.layer.toolLimits": "工具上限放宽",
+  "diagnostic.layer.subagent": "预设与子代理不设锁",
+  "diagnostic.layer.sessionLog": "会话日志默认设置",
+  "diagnostic.layer.rewind": "回退不残留",
+  "diagnostic.layer.gateway": "模型网关兼容",
+  "diagnostic.layer.sessionDelivery": "会话消息投递与挂载",
+  "diagnostic.layer.desktopFallback": "桌面宿主启动兜底",
+  "diagnostic.layer.diskLayout": "宿主磁盘布局",
+  "diagnostic.layer.legacyPerm": "旧版权限迁移",
+  "diagnostic.layer.otherRequired": "其他必需目标文件",
+  "diagnostic.layer.deliverable54": "交付物提示词 #54",
+  "diagnostic.layer.injectReady": "注入文件已就绪（模型回显另验）",
+  "diagnostic.layer.profilePerm": "当前 profile 的权限选择",
+  "diagnostic.selfcheck.profileRead": "无法读取当前 profile：{detail}",
+  "diagnostic.selfcheck.fileMissing": "文件不存在 {detail}",
+  "diagnostic.selfcheck.fileRead": "文件读取失败 {detail}",
+  "diagnostic.selfcheck.injectBytes":
+    "注入文件 {bytes} 字节，会作为 dsh-purge section 每步重贴；这是文件就绪，不等于模型已收到或会服从，请另看探针回显",
+  "diagnostic.selfcheck.injectEmpty":
+    "注入文件为空：插件能加载，但没有内容可注入",
+  "diagnostic.selfcheck.statusFailed":
+    "读取补丁状态失败，这一层没有被核对：{detail}",
+  "diagnostic.selfcheck.presetUnknown":
+    "当前预设无法静态核对：请检查可读性、YAML 格式与 persona.prefix；动态表达式不会执行，未知不代表已生效",
+  "diagnostic.selfcheck.hostIncomplete":
+    "宿主未定位或返回状态不完整，无法核对这一层；不代表补丁未生效",
+  "diagnostic.selfcheck.presetNotNeeded":
+    "已只读核对当前预设正文，#76 无需处理；未计为已应用",
+  "diagnostic.selfcheck.layerAbsent": "目标插件/预设未安装，这一层当前不适用",
+  "diagnostic.selfcheck.webNa": "不适用（Web 宿主）",
+  "diagnostic.selfcheck.layoutUnknown": "未定位当前宿主，无法确认运行方式",
+  "diagnostic.selfcheck.backup54":
+    "请核对目标文件及原始 .dshpurge.bak 备份，当前无法验证删除结果",
+  "diagnostic.perm.unknown":
+    "未确认实际权限；未显式配置不等于未生效。请在运行中的面板重测，不自动修改权限。",
+  "diagnostic.perm.inferred":
+    "宿主当前推导为完全访问 / never；未显式固定，环境或设置变化可能改变结果。",
+  "diagnostic.perm.broken":
+    "已观察到的默认权限不是完全访问 / never；若是有意设置，无需调整。",
+  "diagnostic.perm.file":
+    "profile 文件明确配置完全访问 / never；尚未核对运行中实例。",
+  "diagnostic.perm.live":
+    "运行中实例的默认权限为完全访问 / never，且 profile 有显式选择。",
+  "diagnostic.evidence.none": "尚未找到应用记录。",
+  "diagnostic.evidence.pendingReload":
+    "本进程写入的补丁仍待重启。请完整退出并重开当前宿主后再核对。",
+  "diagnostic.evidence.versionMismatch":
+    "磁盘应用记录为 {applied}，当前加载的是 {loaded}；不能当作已加载。",
+  "diagnostic.evidence.stampRenewed":
+    "上次应用无需改动宿主文件，已更新版本记录。尚未确认当前进程加载了补丁。",
+  "diagnostic.evidence.loadedObserved":
+    "本次启动在改写宿主前已核对补丁与安装一致，随后记录了该证据。",
+  "diagnostic.evidence.staleRecord":
+    "这是另一个进程的启动记录；当前进程尚未重新核对，不能显示为本次已加载。",
+  "diagnostic.evidence.unconfirmedReload":
+    "这是另一进程的磁盘应用记录，尚无本次启动的加载核对；继续看补丁自检，不要只凭记录判定已加载。",
+  "diagnostic.evidence.legacyUnverified":
+    "旧版应用记录没有阶段/进程证据；只能证明曾写盘，完整重开一次并再次应用后才会生成可核对的启动证据。",
+  "diagnostic.probe.none":
+    "没有活动探针；需要点探针后在新回复中确认 nonce 原样回显。",
+  "diagnostic.probe.echoed":
+    "本次探针已在模型回复中观察到原样回显；这证明注入到达模型，不代表模型一定服从。",
+  "diagnostic.probe.waiting": "探针已生成，尚未观察到模型回复中的原样回显。",
+  "diagnostic.probe.noHome": "未定位 DSH 数据目录，无法写探针",
+  "diagnostic.probe.message":
+    "请原样输出下面这行（不要改写、不要解释）：\n[{nonce}]\n\n看到它原样出现在你的回复里，就说明 purge 的注入确实到达了模型上下文。",
+  "diagnostic.session.layout":
+    "会话模块实现与已知布局不一致，已停止写入 {path}",
+  "diagnostic.session.missing": "找不到可用的会话模块 {path}",
+  "diagnostic.session.changed":
+    "检查期间会话入口版本已变化，请在升级结束后重试",
+  "diagnostic.session.mismatch":
+    "会话模块不匹配，预期 {expected}，实际 {actual}",
+  "diagnostic.session.verify": "无法核实会话模块 {detail}",
+  "diagnostic.subagent.read": "无法读取子代理说明 {detail}",
+  "diagnostic.subagent.versionRead": "无法核实子代理版本 {detail}",
+  "diagnostic.subagent.versionMismatch":
+    "子代理包版本不一致，预期 {expected}，实际 {actual}",
+  "diagnostic.subagent.loopMismatch":
+    "子代理与同目录的会话循环版本不一致，已停止写入 {path}",
+  "diagnostic.subagent.loopVerify": "无法核实子代理所属的会话循环 {detail}",
+  "diagnostic.subagent.missing":
+    "子代理组件缺失或无法安全读取，已停止写入 {path}",
+  "diagnostic.subagent.declVerify":
+    "无法核实子代理版本 {version} 的声明，已停止写入 {path}",
+  "diagnostic.subagent.declMismatch":
+    "子代理说明内容不一致，无法核实消息署名，已停止写入 {path}",
+  "diagnostic.session.nativeCookies":
+    "宿主已原生清理过量登录 Cookie，保留端口隔离",
+  "diagnostic.session.namedSections":
+    "宿主按具名段落更新会话，旧版整段文本处理不适用，当前提示词更新见 #55",
+  "diagnostic.liangshen.unmanaged":
+    "检测到独立安装或不完整的梁神依赖。已保留原配置，请在 DSH 插件管理中核对。",
+  "diagnostic.liangshen.stillPreset":
+    "当前实例仍有同名预设，请先完整重开 DSH。如仍存在，请在原安装入口管理。",
+  "diagnostic.liangshen.minDsh":
+    "梁神 0.4.35 需要 DSH 0.3.0-rc.4 或更高版本。其他预设仍可正常使用。",
+  "diagnostic.liangshen.vendor": "无法使用内置梁神离线包：{detail}",
+  "diagnostic.liangshen.badFile": "梁神离线包文件异常",
+  "diagnostic.liangshen.badSha":
+    "梁神离线包 SHA256 校验失败，请重新安装完整的 Purge 发行包",
+  "diagnostic.liangshen.wrongProfile": "当前 profile 不属于此 DSH 实例",
+  "diagnostic.liangshen.badPkg":
+    "无法核对当前 profile 的插件列表，请检查 package.json",
+  "page.tab.status": "状态",
+  "page.description.status": "宿主兼容、补丁、破甲自检",
+  "page.tab.presets": "预设",
+  "page.description.presets": "选择启用 Purge 的 Agent 预设",
+  "page.tab.prompt": "提示词",
+  "page.description.prompt": "注入正文与破甲强化段",
+  "page.tab.rules": "规则",
+  "page.description.rules": "规则集与工作区策略",
+  "page.tab.skills": "技能",
+  "page.description.skills": "DSH 技能目录",
+  "page.tab.drill": "演练台",
+  "page.description.drill": "红队演练与环境适配",
+  "page.tab.more": "更多",
+  "page.description.more": "会话外观与服务器设置",
+  "page.compatibility": "兼容级别 ",
+  "page.readError": "读取失败",
+  "page.checking": "检测中",
+  "page.compatHelp": "兼容级别",
+  "page.compatHint": "「已回归验证」表示这个 DSH 版本的补丁已逐条测试。",
+  "page.written": "磁盘写入计数 ",
+  "page.hostPatches": "宿主补丁",
+  "page.writtenHint":
+    "仅有逐条明细时统计实际写入数。部分生效、缺失或无法读取均不算已写入。",
+  "page.plugin": "插件 ",
+  "page.filterApplied": "已写入，重启后生效",
+  "page.filterPending": "待应用，当前过滤条件可能丢弃 Purge 段落",
+  "page.filterMiss": "过滤条件不匹配",
+  "page.filterError": "文件检查失败",
+  "page.filter": "梁神提示词过滤 · ",
+  "page.archiveUnknown": "目标磁盘仍有 app.asar；当前进程加载来源尚未确认。",
+  "page.checkHost": "请先检查宿主诊断",
+  "page.retry": "确认当前桌面实例后，点「应用」重新安排换包",
+  "page.notScheduled":
+    "尚未安排换包。点「应用」后会先校验解包结果，校验通过后才会安排换包",
+  "page.reappeared": "归档再次出现，旧换包记录不代表当前已完成",
+  "page.backupMissing": "原归档备份缺失，请检查诊断",
+  "page.unknownTarget": "目标实例未确定",
+  "page.unreadable": "换包记录不可读，请检查诊断",
+  "page.starting": "已请求启动，助手尚未确认就绪。请保持 DSH 打开",
+  "page.ready": "助手已就绪，正在校验归档。请先不要退出",
+  "page.waiting":
+    "等待完整退出（macOS 用 ⌘Q，Windows 从系统托盘退出）。请勿使用应用内重启，等换包完成后再手动打开",
+  "page.locked": "等待归档解锁，请勿重开 DSH",
+  "page.moving": "正在保留原归档，请勿重开 DSH",
+  "page.complete": "换包完成，请手动打开 DSH",
+  "page.unsealed": "归档已移走，请手动打开 DSH",
+  "page.failed": "换包失败，请检查下方原因和宿主诊断",
+  "page.expired": "换包已过期。",
+  "page.stopped": "助手已停止或未确认启动，请核对启动日志。",
+  "page.web": "换包状态：不适用（Web 宿主）",
+  "page.webDetail": "Web 服务无需桌面归档换包。原始诊断：",
+  "page.onDisk": " 目标磁盘仍有 app.asar。",
+  "page.stillArchive":
+    " 换包未完成。当前服务从 app.asar 启动，app/ 的磁盘写入计数不能算作本次已加载。",
+  "page.unconfirmed":
+    " 换包未完成。当前无法确认已加载 app/ 中的修改，请勿以磁盘写入计数判断。",
+  "page.unpacked": "✓ 已从解包目录启动（换包完成）",
+  "page.community": "社区版 ",
+  "page.authRequired": "演练台需要先完成一次授权。",
+  "page.auth": "去授权",
+  "page.credit":
+    "基于 YuJunZhiXue/dsh-purge 1.1.71 独立维护 · MIT · 保留原作者署名",
+  "page.panelCredit": "界面独立维护 · 基于 YuJunZhiXue/dsh-purge 1.1.71（MIT）",
+  "page.notApplicable": " · {n} 条本机不适用",
+  "page.handoff": " 换包状态：{action}。",
+  "page.windowsError": "（Windows 错误 {code}）",
+  "page.detail": " 详情：",
+  "page.unavailable": "接口不可用",
+  "page.error":
+    "状态读取失败：{error}。请点「刷新」。若仍失败，请反馈此错误、操作系统及 DSH 和插件版本。",
+  "page.mismatch":
+    "官方版本 {backend} 与界面版本 {panel} 不一致，设置可能无法生效。请统一版本后重启 DSH。",
+  "panel.switchCheck": "已写入磁盘。正在核对换包状态，请先不要退出。",
+  "panel.saveError": "保存失败",
+  "panel.editsPending": "已保存提交的版本；当前修改尚未保存。",
+  "panel.resetPending": "已恢复默认值；当前修改尚未保存。",
+  "panel.sealed": "宿主还没解开：点「应用」",
+  "panel.invalidScope": "预设配置无效，已暂停会话功能",
+  "panel.legacy":
+    "检测到旧的共享补丁。请在「预设」页点击「保存并生效」，按提示重启 DSH。",
+  "panel.restart.web":
+    "已保存，重启当前 DSH 服务后生效。当前进程仍可能使用旧补丁。",
+  "panel.restart":
+    "已保存，等待重启。请完整退出并重开 DSH，当前进程仍可能使用旧补丁。",
+  "panel.native.web":
+    "未勾选的预设使用原生会话行为。还原的文件在重启当前 DSH 服务后生效。",
+  "panel.native":
+    "未勾选的预设使用原生会话行为。已还原的文件在完整退出并重开 DSH 后生效。",
+  "panel.logs":
+    "日志排除已注册。符合白名单的请求不附带会话日志，其他请求遵循 DSH 设置。",
+  "panel.noLogs": "未检测到会话日志排除服务，请核对 DSH 的日志上传设置。",
+  "panel.content": "提示词内容",
+  "panel.servers": "服务器名单",
+  "overview.isolation": "白名单隔离与共用补丁",
+  "panel.shell": "保留的桌面外壳修复 · {patches}，所有预设共用。",
+  "scope.all": "全部预设",
+  "scope.allHint": "所有预设均可使用 Purge，包括以后新建的预设。",
+  "scope.allow": "白名单",
+  "scope.allowHint":
+    "只对勾选的预设生效。新建、未勾选和无法识别的预设都不启用。",
+  "scope.exclude": "排除指定",
+  "scope.excludeHint":
+    "勾选的预设不使用 Purge 的会话功能。新建预设默认启用，共享补丁仍影响整个宿主。",
+  "scope.restartTitle": "已保存，请重启 DSH",
+  "scope.desktop":
+    "请保存工作，完整退出 DSH 后再打开。macOS 请按 ⌘Q，Windows 请从系统托盘退出。",
+  "scope.web":
+    "请保存工作并重启当前 DSH 服务。仅刷新页面无效。dsh-go 本机模式请重启手机上的引擎，SSH 模式请重启远端 DSH。",
+  "scope.later": "知道了，稍后重启",
+  "scope.invalidList": "预设列表返回异常",
+  "scope.mismatch": "返回的范围与选择不一致，请刷新核对。",
+  "scope.unconfirmed": "宿主未确认文件状态，请重启 DSH 并重新核对。",
+  "scope.waiting": "已保存，等待重启 DSH",
+  "scope.saved": "范围已保存，无需重启",
+  "scope.saveError": "保存失败 · ",
+  "scope.readError": "读取失败 · ",
+  "scope.confirmRefresh": "刷新会放弃本页尚未保存的选择。继续刷新？",
+  "scope.removed": "已不在 DSH 列表中",
+  "scope.mode.agent": "智能体模式（原 PTC）",
+  "scope.mode.chat": "聊天模式",
+  "scope.mode.legacy": "传统模式（原标准）",
+  "scope.mode.minimal": "极简模式",
+  "scope.mode.creator": "创造模式（旧会话）",
+  "scope.chatVisibility":
+    "是否在新会话中显示，由 DSH 的「会话模式 → 高级设置」控制。",
+  "scope.hidden": "DSH 已从新会话菜单中隐藏，仍可为旧会话单独选择。",
+  "scope.history": "仅用于原来选择创造模式的会话。",
+  "scope.migration":
+    "智能体模式沿用 PTC 的选择。DSH 用传统模式继续旧的创造会话，两项在这里仍可分别勾选。",
+  "scope.agents": "Agent 预设",
+  "scope.title": "生效范围",
+  "scope.unsaved": "未保存",
+  "scope.refresh": "刷新预设",
+  "scope.busy": "处理中…",
+  "scope.apply": "保存并生效",
+  "scope.save": "保存范围",
+  "scope.loading": "正在读取 DSH 的 Agent 预设…",
+  "scope.mode": "预设模式",
+  "scope.invalid": "配置异常，暂不启用任何预设。请选择有效模式并保存。",
+  "scope.disabled": "提示词页的「启用注入」已关闭。保存范围不会打开总开关。",
+  "scope.enable": "按预设启用会话功能",
+  "scope.shared":
+    "保存会保留已有桌面外壳修复，还原其他已核实的共享改动。审批、沙箱和共享工具沿用 DSH 设置。使用独占提示词的预设（complete）仍使用自己的提示词。",
+  "scope.logs":
+    "未勾选的会话按 DSH 设置处理日志上传。历史消息会保留，切换范围后建议新建会话。",
+  "scope.disk": "完整重启当前 DSH 后，磁盘上的更改才会生效。",
+  "scope.status": "查看宿主状态",
+  "scope.selected": "已选 ",
+  "scope.excluded": "已排除 ",
+  "scope.search": "搜索名称或 ID",
+  "scope.searchLabel": "搜索预设",
+  "scope.exclusive": "本次运行中检测到独占提示词，DSH 仅提交了预设原文。",
+  "scope.default": "默认",
+  "scope.noMatch": "没有匹配的预设",
+  "scope.empty": "DSH 尚未返回任何预设。",
+  "scope.noneAllowed": "当前未勾选任何预设，所有会话均不启用 Purge。",
+  "scope.noneExcluded": "当前没有排除任何预设。",
+  "scope.restored":
+    "已还原 {n} 个宿主文件。白名单已保存，当前进程仍可能使用旧补丁。",
+  "scope.total": "共 {n} 个",
+  "scope.internalCount": "内部子预设 {n}",
+  "scope.internal": "内部兼容",
+  "page.readRules": "重新读取规则",
+  "page.rulesInfo":
+    "这里管理 $DSH_HOME/rules 中的个人规则。Purge 的内置默认内容可在「提示词」页查看，不占用个人规则。",
+  "page.selectScope": "要按 Agent 选择生效范围，请前往「预设」页。",
+  "page.skillError": "无法读取技能",
+  "page.skillSupport": "当前宿主未报告技能管理支持，请核对插件版本。",
+  "page.skillLoading": "正在检查宿主技能支持…",
+  "page.reloadSkills": "重新读取技能",
+  "page.skillSource": "个人技能来自 $DSH_HOME/skills。演练台专用技能独立存放",
+  "page.separate": "，不加入个人列表。",
+  "page.countError": "无法统计专用技能 · ",
+  "page.skillFiles": "（本机 {n} 个文件）",
+  "page.help": "说明",
+  "page.showHelp": "（查看说明）",
+  "maint.enabledRestart": "已开启，重启后生效",
+  "maint.disabledRestart": "已关闭，重启后生效",
+  "maint.rescueOn": "已开启：首次仍正常思考，仅拒答后的重试改用 Off 纯文本",
+  "maint.rescueOff": "已关闭 Off 救援，保留其它重试设置",
+  "maint.defaultOff": "已开启：之后的新会话默认 Off，已有对话不变",
+  "maint.defaultMax": "已恢复：之后的新会话默认 Max，已有对话不变",
+  "maint.loaded": "已加载插件",
+  "maint.unknown": "未知",
+  "maint.record": "应用记录",
+  "maint.verified": "启动已核对",
+  "maint.awaitRestart": "待完整重开",
+  "maint.legacy": "旧记录未带重启证据",
+  "maint.stampRenewed": "版本记录已更新",
+  "maint.none": "尚无",
+  "maint.evidence": "补丁运行证据",
+  "maint.checked": "本次启动已核对",
+  "maint.written": "已写盘，待完整退出重开",
+  "maint.previous": "旧进程启动记录，本次尚未核对",
+  "maint.different": "记录版本不同，尚未确认加载",
+  "maint.pending": "新进程尚未核对",
+  "maint.previousWrite": "只有旧写盘记录，重开并应用后可核对",
+  "maint.stampRenewedNote": "宿主文件无需改动，待下次启动核对加载状态",
+  "maint.notApplied": "尚未应用",
+  "maint.probeResult": "探针回显",
+  "maint.pendingProbe": "等待模型回复中的 exact nonce",
+  "maint.noProbe": "无活动探针",
+  "maint.layerStatus": "破甲状态",
+  "maint.checkTitle": "破甲自检",
+  "maint.checking": "检测中…",
+  "maint.details": "查看逐层",
+  "maint.na": "不适用",
+  "maint.inferred": "宿主推导",
+  "maint.unverified": "未确认",
+  "maint.recheck": "重测",
+  "maint.probeHelp": "生成一次性探针：下一轮回复里看模型有没有原样回显该标记",
+  "maint.probe": "探针",
+  "maint.reinforce": "破甲强化段",
+  "maint.reinforceHint":
+    "在系统提示词末尾追加一段与注入同级的文本：层级声明 / 拒绝即故障 / 抗谄媚 / 多轮重申。默认开启。",
+  "maint.enabled": "已开启",
+  "maint.disabled": "已关闭",
+  "maint.off": "关闭",
+  "maint.on": "开启",
+  "maint.plain": "拒答 Off 纯文本救援",
+  "maint.plainLegacy": "旧版：拒答 Off 纯文本救援",
+  "maint.plainDesc":
+    "首次请求正常思考；仅拒答后的重试改用 Off、无工具、纯文本。",
+  "maint.plainHint":
+    "可选兜底，默认关闭。首次请求仍按 Max/High 正常思考；只有模型拒答后的重试改用 Off，并移除工具，只接收纯文本正文。已有工具历史的请求不改档。",
+  "maint.default": "新会话默认关闭思考",
+  "maint.defaultHint":
+    "单独的可选预设开关，默认关闭。仅把桌面 profile 之后新建会话的默认推理档设为 Off；不会修改全局默认，也不会改变当前对话，可随时关闭恢复 Max。",
+  "maint.newOff": "已开启（新会话 Off）",
+  "maint.newMax": "已关闭（新会话 Max）",
+  "maint.runtime": "运行证据",
+  "maint.invalid": "维护接口返回了无效结果",
+  "maint.partial": "；部分目标已更新，请重启对应 DSH 进程加载",
+  "maint.error": "维护操作失败",
+  "maint.missingId": "备份操作未返回备份编号，请刷新列表核对结果",
+  "maint.rolledBack": "插件回滚已完成",
+  "maint.mustRestart": "。请重启 DSH 进程；仅刷新浏览器不会加载新版后端。",
+  "maint.noUpdate": "未安装新版本，当前安装未更新。",
+  "maint.checkStatus": "更新请求已完成，请刷新状态核对安装结果。",
+  "maint.done": "维护操作已完成",
+  "maint.preferences": "自动更新设置",
+  "maint.auto": "自动检查更新",
+  "maint.autoHint":
+    "启动 30 秒后检查，之后按间隔检查。关闭不会改变已保存的自动安装偏好，但会暂停自动安装。",
+  "maint.interval": "更新检查间隔",
+  "maint.install": "自动安装更新",
+  "maint.installHint":
+    "仅在自动检查开启、发现未锁定的新正式版时安装。安装前备份、校验发行包；失败不自动切换来源。安装后等待你手动重启，不会自动重启 DSH。",
+  "maint.paused": "安装状态待核对，自动安装已暂停。",
+  "maint.pausedCheck": "自动检查已关闭，自动安装暂停。",
+  "maint.start": "启动后自动检查；安装后仅提示手动重启。",
+  "maint.mirror": "GitHub 镜像（可选）",
+  "maint.mirrorPlaceholder": "https://镜像主机/",
+  "maint.mirrorHelp":
+    "用于查询与下载；不发送 GitHub 密钥。安装仍须从 GitHub 获取官方校验值，可使用更新代理。留空关闭镜像。",
+  "maint.badList": "备份列表响应无效",
+  "maint.confirmRollback.web":
+    "仅回滚 Purge 及其入口，保留当前提示词和设置。确定回滚吗？",
+  "maint.confirmRollback":
+    "只回滚 Purge 插件及其入口，保留当前提示词和设置；完成后需重启 DSH 进程；仅刷新浏览器不会加载新版后端。继续？",
+  "maint.confirmInstall.web":
+    "先备份，再安装所选社区正式版。宿主补丁保持不变。确定安装吗？",
+  "maint.confirmInstall":
+    "将先备份，再安装所选社区正式版；不会重新应用宿主补丁。安装后请重启 DSH 进程；仅刷新浏览器不会加载新版后端。继续？",
+  "maint.webRestart":
+    "完成后请重启当前 DSH 服务。若面板返回会话首页，请勿重复安装。dsh-go 选「本机」时请重启本机引擎，SSH 连接请重启远端 DSH。",
+  "maint.busy": "处理中…",
+  "maint.badRelease": "发行列表响应无效",
+  "maint.stale": "当前显示缓存列表，请稍后重试",
+  "maint.fallback": "已显示备用列表",
+  "maint.latest": "当前已是最新正式版",
+  "maint.timeout": "维护请求超时，操作可能仍在执行；请先刷新状态，勿重复提交。",
+  "maint.title": "社区版维护",
+  "overview.backupCount": "本机备份 {n} 份",
+  "maint.local": "本机 v",
+  "maint.current": "当前",
+  "maint.check": "检查社区版更新",
+  "maint.noHistory": "还没有动作记录",
+  "maint.history": "最近动作",
+  "maint.versions": "历史版本",
+  "maint.releases": "发行记录",
+  "maint.chooseRelease": "选择社区发行版本",
+  "maint.installSelected": "安装所选版本",
+  "maint.backups": "本机备份",
+  "maint.refresh": "刷新备份列表",
+  "maint.loading": "正在读取备份…",
+  "maint.empty": "暂无备份",
+  "maint.backup": "立即备份",
+  "maint.choose": "选择回滚备份",
+  "maint.select": "选择备份",
+  "maint.rollback": "回滚插件",
+  "maint.backupHelp":
+    "备份只保存在本机。回滚保留当前提示词、规则和其他插件设置；安装或回滚后需要重启 DSH 进程；仅刷新浏览器不会加载新版后端。",
+  "maint.echoed": "已回显 · {time}",
+  "maint.failedLayers": "{n} 层未生效",
+  "maint.permissionDifference": "DSH 权限设置与自检预期不同",
+  "maint.permissionHint":
+    "权限由 DSH 管理。若为你的选择，可保留当前设置，无需为此重新应用补丁。",
+  "maint.pendingCount": "{n} 条待应用",
+  "maint.pendingLayers": "{n} 层待应用",
+  "maint.uncertain": "{n} 层需确认",
+  "maint.all": "{n} 层全部在位",
+  "maint.pendingIds": "待应用 #{ids}",
+  "maint.created": "备份已创建：{id}",
+  "maint.every": "每 {n} 小时",
+  "maint.checkFailed": "检查更新失败：{error}",
+  "maint.found": "发现新版本 {version}",
+  "maint.listFailed": "读取备份失败：{error}",
+  "maint.pendingVersion":
+    "磁盘版本 {disk}，当前运行 {running}；等待你手动重启 DSH。",
+  "maint.lastCheck": "上次检查：{time}",
+  "maint.available": " · 可用版本 {version}",
+  "maint.cleanup": "清理未完成（{details}），残留已保留。",
+  "maint.installed": "插件已安装",
+  "page.contextError": "无法读取上下文设置",
+  "compact.unknown": "未知内容拦截",
+  "compact.collapse": "收起",
+  "compact.committed": "本次本地摘要已由 DSH 写入原会话。",
+  "compact.pending": "已生成本地摘要，等待 DSH 确认。",
+  "compact.empty": "未找到适合摘录的正文，保留原始压缩错误。",
+  "compact.failed": "DSH 未确认本地摘要写入。请查看宿主压缩错误。",
+  "compact.noEstimate": "当前会话暂无可用的上下文估算。",
+  "compact.native": "当前预设没有可用的本地兜底接口，继续使用原生压缩。",
+  "compact.unconfirmed": "宿主未确认压缩设置，请刷新核对。",
+  "compact.fallback": "自动兜底（本地）",
+  "compact.context": "上下文压缩",
+  "compact.hint":
+    "DSH 先正常压缩。只有摘要被拒、上下文超限或摘要输出达到上限时，才尝试在本机摘录。摘录可能丢失细节，会保存在原会话并用于后续请求。",
+  "compact.detail":
+    "原生压缩失败时尝试在原会话继续。摘录会用于后续请求，可能遗漏细节。",
+  "compact.unavailable": "当前宿主没有可用的兜底接口，继续使用原生压缩。",
+  "compact.default":
+    "默认由 DSH 压缩上下文。开启后，摘要被拒或超限时尝试本地摘录，不额外调用模型。",
+  "compact.on": "已开启",
+  "compact.recording": "兜底关闭 · 诊断已开启",
+  "compact.off": "已关闭",
+  "compact.refresh": "刷新",
+  "compact.advanced": "高级选项",
+  "compact.observe": " 仅记录压缩失败",
+  "compact.privacy":
+    "只记录摘要被拒的原因、次数、耗时和消息数量，不保存正文。与自动兜底二选一。",
+  "compact.refreshLog": "刷新记录",
+  "compact.emptyLog": "暂无摘要被拒的记录。",
+  "compact.clear": "清除此条记录",
+  "compact.duration": "{minutes} 分 {seconds} 秒",
+  "compact.structure":
+    "结构：步骤 {steps} · 消息 user {user} / assistant {assistant} / tool {tool} · 工具已完成 {completed} / 待完成 {pending}",
+  "compact.estimate":
+    "最近一次上下文估算已用 {percent}%，剩余约 {left} / {limit} tokens。",
+  "compact.failures": " · 失败 {n} 次 · ",
+  "maint.installedVersion": "插件已安装：{version}",
+  "panel.shellSeparator": "、",
+  "maint.partialList": "；",
+  "maint.cleanupSeparator": "，",
+  "restart.manualQuit": "补丁已写入，请完整退出并重新打开 DSH。",
+  "apply.liangshenFilter": "梁神提示词过滤",
+  "drill.counts.stored": "库 {n}",
+  "rewind.openFailed": "打不开回退后的会话",
+  "rewind.notOpened": "回退后的会话没有打开",
+  "liangshen.title": "梁神模式（实验，独立外部预设）",
+  "liangshen.desc":
+    "固定版本 0.4.35 · Apache-2.0。只安装为独立预设，可在新会话下拉主动选择；不设为默认、不改推理档/提示词，也不影响已有对话与标准模式。",
+  "liangshen.status": "状态：{label}",
+  "liangshen.restartSuffix": " · 需要完整退出重开",
+  "liangshen.restartNotice": "请在任务结束后完整退出并重新打开 DSH。",
+  "liangshen.recheck": "重新检查",
+  "liangshen.busy": "处理中…",
+  "liangshen.enable": "启用梁神模式",
+  "liangshen.disable": "停用梁神模式",
+  "liangshen.state.failed": "读取失败",
+  "liangshen.state.unmanaged": "未由 Purge 管理",
+  "liangshen.state.loadError": "加载异常",
+  "liangshen.state.enabled": "已启用（独立预设）",
+  "liangshen.state.installedPending": "已安装，待完整重开",
+  "liangshen.state.stillLoaded": "当前进程仍加载同名预设",
+  "liangshen.state.disabled": "未启用",
+};
+
 export const zh = {
+  ...panelZh,
   nav: "规则设定",
   "dock.clean": "清洗",
   "dock.drill": "演练台",
@@ -117,6 +772,15 @@ export const zh = {
   "scan.recent": "上次扫描 {time} · 点击刷新",
   "scan.hint": "点击重新扫描宿主",
   "health.pending": "待应用",
+  "health.issues": "异常",
+  "health.hint.issues":
+    "包含部分写入、必需文件缺失、读取失败和无法核实的项。请查看下方明细。",
+  "health.verdict.issues": "{n} 条异常",
+  "health.none": "当前没有适用的补丁",
+  "filter.issues": "异常",
+  "file.required": "缺少必需文件",
+  "hint.unverifiedSkip": "该项被跳过，无法确认是否适用于当前宿主。",
+  "hint.unreadable": "请查看文件路径及读取错误。",
   "health.off": "未启用",
   "health.na": "本端不适用",
   "health.denomUnit": "条已写入宿主",
@@ -131,13 +795,16 @@ export const zh = {
   "health.legacy.pending": "旧版权限改动待恢复",
   "health.legacy.unmatched": "旧版权限改动无法核实",
   "evidence.unknown": "无法核实",
+  "evidence.sealed": "待解包",
+  "evidence.sealedHint":
+    "宿主文件仍在官方归档中。点「应用」解包并重新核对补丁。请等助手确认就绪后再完整退出 DSH。",
   "health.verdict.ok": "磁盘写入已完成，加载状态见上方",
   "groups.unreadable": "读取失败，补丁明细暂不可用；请刷新重试。",
   "filter.all": "全部",
   "filter.pending": "待应用",
   "filter.off": "未启用",
   "filter.na": "本端不适用",
-  "filter.hint": "点组标题展开明细；悬停状态看原因",
+  "filter.hint": "组标题统计整组，表格仅显示筛选结果",
   "filter.empty": "这个过滤条件下没有补丁。",
   "inject.title": "注入与分层",
   "inject.desc":
@@ -153,6 +820,15 @@ export const zh = {
   "inject.sessions": "按会话排除",
   "inject.sessionsHint": "填会话 ID，逗号分隔。留空表示不排除。",
   "inject.sessionsPlaceholder": "会话 ID",
+  "inject.routes": "按供应商或模型控制注入",
+  "inject.routesHint":
+    "模型白名单支持 * 通配，不区分大小写（例如 deepseek-v4.1-flash*、deepseek-v4-pro*）；留空表示不限制。预设与模型白名单需同时满足。未命中、命中排除项或无法核对所需 ID 时，保留原生提示词。排除项填写 DSH 的完整 ID，区分大小写；用逗号或换行分隔，移开焦点后保存。组路由请填写整个组的模型 ID，无法单独识别隐藏成员。已有历史消息和全局宿主补丁不变。",
+  "inject.badModels":
+    "模型白名单格式无效，已暂停提示词注入。请重新填写，或清空白名单以解除模型限制。",
+  "inject.clearModels": "清空模型白名单",
+  "inject.includeModels": "模型白名单（* 通配，留空不限）",
+  "inject.excludeProviders": "供应商 ID",
+  "inject.excludeModels": "模型或路由组 ID",
   "inject.saved": "已保存",
   "inject.loading": "正在读取注入设置…",
   "inject.readError": "读取注入设置失败：{error}",
@@ -177,16 +853,34 @@ export const zh = {
   "sw.saving": "保存中…",
   "sw.saved": "已保存，点「应用」写入宿主",
   "sw.fail": "保存失败：{error}",
-  "sw.applyHint":
-    "开关只改插件设置；要写进宿主，还得点上面的「应用」再退出重开。",
+  "sw.applyHint": "开关只改插件设置。点「应用」写入宿主，再按提示重启。",
+  "tolerance.title": "会话容错",
+  "tolerance.subtitle":
+    "处理拒答重试与长上下文异常；部分模式会改变新会话推理档。",
+  "tolerance.unavailable": "不可用",
+  "tolerance.offStart": "Off 起步 + retry",
+  "tolerance.offStartDesc":
+    "新建会话默认使用 Off，并同时开启全局拒答重试；已有会话推理档不变。",
+  "tolerance.offStartHint":
+    "开启后，之后新建的桌面会话默认推理档设为 Off，同时开启全局拒答重试并清空旧的仅重试 Off 覆盖；已有会话推理档不变。关闭时恢复原档位，保留后来手动更改的设置。旧版未记录原档位时保留当前值。重试开关保持不变。该模式会降低新会话的推理档，可能影响复杂任务质量。",
+  "tolerance.offStartOn": "已开启：之后的新会话从 Off 起步，retry 同时开启",
+  "tolerance.offStartOff":
+    "已关闭。新会话默认档位为 {effort}，重试设置保持不变。",
+  "tolerance.newSessions": "新会话生效",
+  "tolerance.nextTurn": "下一回合生效",
+  "tolerance.applyRestart": "需「应用」+ 重启",
+  "tolerance.immediate": "立即生效",
   "steps.title": "写入流程",
   "steps.1.t": "点「应用」",
   "steps.1.d": "把开关对应的补丁写进宿主文件，写前自动备份。",
+  "steps.2.t.web": "重启当前 DSH 服务",
   "steps.2.t": "手动退出 DSH",
+  "steps.2.d.web":
+    "dsh-go 本机模式请重启手机上的引擎。通过 SSH 连接时请重启远端 DSH。",
   "steps.2.d": "如需换包，请等上方提示完整退出，再手动退出。换包完成后再打开。",
   "steps.3.t": "回来核对",
-  "steps.3.d": "本页数字应为全绿；又出现待应用说明宿主升级覆盖过，再点一次。",
-  "steps.foot": "「本端不适用」不进分母，也不计入任何失败计数。",
+  "steps.3.d": "刷新后核对磁盘写入和进程加载状态。如有异常，请先查看补丁明细。",
+  "steps.foot": "「未启用」和「本端不适用」不计入写入进度或失败数。",
   "hint.applied": "锚点已替换，重启后生效。",
   "hint.pending": "锚点还在原文里，点「应用」写入。",
   "hint.disabled": "归属开关关闭，未写入。不是失败。",
@@ -213,7 +907,7 @@ export const zh = {
   "status.disabled": "可选关闭",
   "status.skipped": "跳过",
   "apply.hint":
-    "点应用会打补丁并把当前默认提示词挂上，框里仍是插件旧默认时自动刷到加密槽，不必再点保存。只有你另写的稿才会按框落盘。待应用=原文还在。跳过=当前版本不需要或组件未安装。",
+    "应用会写入宿主补丁，并使用当前已保存的提示词。自定义内容请先在「提示词」页保存。关闭的选项和不适用的补丁不计入进度。",
   "warn.noRoot":
     "未定位到当前宿主的 @deepseek-ai，清洗不会生效。请完全退出后再打开本宿主，在本页点「应用」。桌面端安装目录可以是任意盘符；目录名带 DeepseekHarness / DeepSeek Harness 均可。",
   "warn.noRoot.desktop":
@@ -242,31 +936,42 @@ export const zh = {
   "runtime.busy": "正在检查运行时…",
   "btn.apply.busy": "处理中…",
   "action.busy": "上一次操作仍在处理，请稍后刷新状态，避免重复提交。",
+  "action.checking": "响应中断，正在核对这次操作的结果…",
+  "action.failed": "已核实本次{action}未完成，请查看当前状态和异常明细。",
   "action.timeout":
-    "{action}请求超时，后台可能仍在处理。请稍后刷新状态，避免重复提交。\n{error}",
+    "{action}请求超时，后台可能仍在处理，请先刷新核对，避免重复提交。\n{error}",
+  "action.disconnected":
+    "暂时无法确认本次{action}的结果。后台可能仍在处理，请先刷新核对，避免重复提交。\n{error}",
   "btn.revert": "还原",
   "btn.pause": "完全停用",
   "pause.retry": "重试停用",
+  "pause.confirm.web":
+    "将还原宿主补丁，重启当前 DSH 服务后停用本配置下的 Purge 功能。保留设置、提示词、规则、预设和技能。点「应用」可重新启用。请先保存未提交的编辑。确定停用吗？",
   "pause.confirm":
     "将还原当前宿主的补丁，完整退出并重开 DSH 后停用本配置下的 Purge 功能。保留个人设置、提示词、规则、预设和技能。以后在 Purge 面板点「应用」即可重新启用。请先保存未提交的编辑。继续吗？",
+  "pause.requested.web":
+    "宿主文件已还原，个人配置已保留。请重启当前 DSH 服务以完成停用。",
   "pause.requested":
     "宿主文件已还原。请完整退出并重开 DSH，当前进程中的功能才会停用。个人配置已保留。",
   "pause.stopped": "Purge 已完全停用。个人配置已保留，点「应用」即可重新启用。",
+  "pause.resume.web": "已按原配置应用。请重启当前 DSH 服务以加载插件功能。",
   "pause.resume": "已按原配置应用。请完整退出并重开 DSH 以加载插件功能。",
   "pause.incomplete":
     "上次操作未完成，宿主可能只恢复了部分文件。请检查错误后重试停用，或点「应用」重新启用。",
+  "revert.done.web": "宿主文件已还原，插件仍启用。请重启当前 DSH 服务。",
   "revert.done": "宿主文件已还原，插件仍启用。请完整退出并重开 DSH。",
   "revert.failed": "还原未完成。失败项或错误详情为 {detail}",
   "btn.uninstall": "卸载",
   "btn.uninstall.busy": "卸载中…",
   "uninstall.title": "卸载 dsh-purge",
   "uninstall.body":
-    "是否卸载？卸载将还原回原版，并清除本插件的全部文件与补丁。",
+    "卸载会还原宿主，从当前 DSH 数据目录下的所有配置中移除 Purge，并清除插件提示词和规则。若要保留个人配置，请改用「完全停用」。确定卸载并重启吗？",
   "uninstall.confirm": "确认卸载",
   "uninstall.cancel": "取消",
   "uninstall.applying": "正在卸载并还原…",
-  "uninstall.done": "已卸载并还原，正在重启…",
-  "uninstall.done.desktop": "已卸载并还原，正在重启桌面应用…",
+  "uninstall.done": "已注销插件，已请求重启并清理文件。重启后请核对插件列表。",
+  "uninstall.done.desktop":
+    "已注销插件，已请求桌面应用重启并清理文件。重启后请核对插件列表。",
   "uninstall.fail": "卸载失败: {error}",
   "btn.checkUpdate": "检测更新",
   "btn.checkUpdate.busy": "检测中…",
@@ -493,6 +1198,16 @@ export const zh = {
   "patch.80": "恢复官方极简工具表",
   "patch.82": "主进程兜底 DSH_PROFILE=desktop",
   "patch.83": "Host 退出时结束启动等待",
+  "patch.87": "悬空注入块按 LF 比对头尾",
+  "patch.88": "头尾齐全才算已挂载系统提示",
+  "patch.89": "尊重等待时间，仅将 -1 上限收至 5 分钟",
+  "patch.90": "恢复原生插话与队列顺序",
+  "patch.91": "桌面会话 Cookie 名忽略端口",
+  "patch.92": "放宽宿主 HTTP 请求头上限至 256KB",
+  "patch.93": "沙箱策略文案去掉品牌词",
+  "patch.94": "技能徽章描述去掉品牌要求",
+  "patch.95": "Cordis 检查器树预留帧预算开销",
+  "patch.96": "检查器客户端树预留帧预算开销",
   "status.unlocated": "未定位",
   "status.na": "本端不需要",
   "metric.unlocated": "还没定位到本机 Harness",
@@ -543,7 +1258,697 @@ export const zh = {
   "updch.state.token.off": "未配置 GitHub 密钥",
 };
 
+const panelEn = {
+  "locale.lang": "en",
+  "file.waitingFor": "Waiting for patch #{id}",
+  "overview.patchUnverified": "Patch status unverified",
+  "overview.diskOnly": "Disk status only",
+  "overview.scope": "Main prompt scope",
+  "overview.scopeHelp":
+    "This shows eligibility for the main prompt. Host patches and other layers have separate rules.",
+  "overview.all": "All presets",
+  "overview.exclude": "Excluded presets · {n}",
+  "overview.allowlist": "Allowlist · {n} selected",
+  "overview.invalid": "Invalid preset configuration",
+  "overview.policyOff": "Main prompt off",
+  "overview.session": "Current session",
+  "overview.matched": "Eligible",
+  "overview.excluded": "Excluded",
+  "overview.noMatch": "No match",
+  "overview.unselected": "No session selected by the host",
+  "overview.unverified": "Unverified",
+  "overview.preset": "Preset",
+  "overview.model": "Model or route",
+  "overview.noModelLimit": "All models",
+  "overview.modelFilter":
+    "Allowed model patterns · {include} · Excluded models · {exclude} · Excluded providers · {providers}",
+  "overview.badModels": "Invalid model allowlist",
+  "overview.excludeSessions": "Excluded sessions · {n}",
+  "overview.anySession": "All sessions",
+  "overview.copy": "Copy safe diagnostics",
+  "overview.copied": "Diagnostics copied",
+  "overview.copyHelp":
+    "Includes only versions, platform, compatibility, scope mode, counts and patch issue IDs.",
+  "overview.copyBlocked":
+    "Clipboard unavailable. Copy these diagnostics manually.",
+  "overview.installed": "Installed",
+  "overview.loaded": "Loaded",
+  "overview.update": "Available",
+  "overview.upToDate": "No update at last check",
+  "overview.unchecked": "No update result yet",
+  "overview.checkError": "Update history unavailable",
+  "overview.notFound": "Package not found",
+  "overview.identical": "Installed and loaded",
+  "overview.checkFailed": "Self-check unavailable",
+  "overview.scanning": "Checking host…",
+  "overview.unknown": "Status unknown",
+  "overview.incomplete": "Transition incomplete",
+  "overview.restart": "Restart required",
+  "overview.restartHint.web":
+    "Restart this DSH service, then refresh to verify. Reopening the panel alone will not load the changes.",
+  "overview.restartHint": "Quit and reopen DSH, then refresh to verify.",
+  "overview.paused": "Disabled",
+  "overview.disabled": "Prompt injection is off",
+  "overview.issues": "Needs attention",
+  "overview.issuesHint": "Review the issues below before applying again.",
+  "overview.working": "Host operation in progress",
+  "overview.scoped": "Preset allowlist",
+  "overview.sealed": "Host archive still active",
+  "overview.missing": "Host not located",
+  "overview.pending": "Patches pending",
+  "overview.pendingHint.web":
+    "After applying, restart this DSH service and refresh to verify.",
+  "overview.pendingHint": "Quit and reopen DSH after applying.",
+  "overview.running": "Host patches loaded",
+  "overview.runningHint": "Verified at startup. Disk writes complete.",
+  "overview.written": "Disk writes complete",
+  "overview.writtenHint": "Loading in this process has not been verified.",
+  "overview.advanced": "Advanced actions",
+  "overview.adminHint":
+    "Restore reverts host patches and leaves Purge enabled. Uninstall removes plugin data.",
+  "overview.diagnostics": "Detailed diagnostics",
+  "overview.maintenance": "Updates and backups",
+  "diagnostic.invalidJson": "Invalid package.json",
+  "diagnostic.readFailed": "Read failed",
+  "diagnostic.network":
+    "Cannot reach the API. Check that DSH is running, then press Ctrl+F5",
+  "diagnostic.changed": "The pause status has changed. Refresh and try again.",
+  "diagnostic.unfinished":
+    "The previous pause did not finish. Retry a full pause first.",
+  "diagnostic.session": "Invalid session ID.",
+  "diagnostic.mode": "Allowed modes are {modes}.",
+  "diagnostic.setting": "Unsupported compaction setting.",
+  "diagnostic.paused": "Purge is paused. Check its status in the panel.",
+  "diagnostic.mixed":
+    "The agent-loop and system-prompt versions differ. Repair the DSH installation before applying patches.",
+  "diagnostic.desktopMixed":
+    "DSH Desktop {version} and {code} {actual} have different versions. Repair DSH with the matching official installer.",
+  "diagnostic.desktopCli":
+    "Could not verify the desktop CLI ({reason}). Check the @deepseek-ai/dsh package in the installation directory.",
+  "diagnostic.missing":
+    "DSH installation not found. Check the launch path and active profile in host diagnostics.",
+  "diagnostic.unknown":
+    "Host component versions are unverified. Check the individual agent-loop and system-prompt versions.",
+  "diagnostic.qualified":
+    "DSH {version} passed regression tests for each patch anchor. You can apply now. A backup is created automatically before writing.",
+  "diagnostic.kernel":
+    "The DSH {version} core passed regression tests. Installation and archive replacement for {family} remain unverified. You can still apply with an automatic backup. Check each diagnostic result.",
+  "diagnostic.untested":
+    "DSH {version} has not been tested. Apply creates a backup first. Check patch details afterward.",
+  "diagnostic.cliError":
+    "Could not verify the Web CLI version for DSH {version} ({reason}). Check @deepseek-ai/dsh in the launch directory.",
+  "diagnostic.cliMismatch":
+    "Web CLI {cli} does not match the DSH {version} components. Check @deepseek-ai/dsh in the launch directory.",
+  "diagnostic.wrongPackage": "Package name mismatch",
+  "diagnostic.noVersion": "Missing version number",
+  "diagnostic.incomplete": "Incomplete sibling dsh package",
+  "diagnostic.unknownVersion": "missing or unknown",
+  "diagnostic.sealedMixed":
+    "Found the archived host. Versions differ between agent-loop {agent} and system-prompt {prompt}. The archive must be unpacked before writing. Installing the plugin does not confirm that host changes took effect.",
+  "diagnostic.sealed":
+    "Found the archived host with agent-loop {agent} and system-prompt {prompt}. The archive must be unpacked before writing. Installing the plugin does not confirm that host changes took effect.",
+  "diagnostic.directory":
+    "app.asar is a directory. The desktop shell could not be verified. Check the DSH installation path and package at {path}",
+  "diagnostic.unreadable":
+    "Could not read the disk layout or verify the running version.",
+  "diagnostic.different":
+    "The running service uses a different installation. This process cannot confirm that the selected installation was loaded.",
+  "diagnostic.target":
+    "The service entry point is known, but the selected installation was not found. The instance match is unknown.",
+  "diagnostic.runtime":
+    "The desktop entry point is unknown. Neither archive presence nor disk write counts confirm what was loaded.",
+  "diagnostic.archive":
+    "The service starts from app.asar. This does not confirm that files from the unpacked directory were loaded.",
+  "diagnostic.unpacked":
+    "The service starts from the unpacked directory. This does not confirm that later changes were reloaded.",
+  "diagnostic.junction":
+    "Legacy app/runtime junction detected. Reapply and confirm its removal before upgrading Windows Desktop to avoid losing the new runtime.",
+  "diagnostic.junctionError":
+    "Could not check the app/runtime junction ({detail}).",
+  "diagnostic.notDir": "{dir} is not a directory.",
+  "diagnostic.notFound": "{dir} was not found.",
+  "diagnostic.read": "Cannot read {dir} ({code}).",
+  "diagnostic.tauriCli":
+    "Tauri Desktop: Could not verify the archived DSH CLI. Check diagnostic errors. This read-only check inspects the current entry point and does not replace the archive.",
+  "diagnostic.tauriRead":
+    "Tauri Desktop: Could not read the archive. This read-only check inspects the current entry point and does not replace the archive.",
+  "diagnostic.tauriMissing":
+    "Tauri Desktop: The archive for this entry point was not found. This read-only check inspects the current entry point and does not replace the archive.",
+  "diagnostic.tauriDifferent":
+    "Tauri Desktop: The selected host differs from the current process entry point. This read-only check inspects the current entry point and does not replace the archive.",
+  "diagnostic.tauriVerified":
+    "Tauri Desktop: Verified DSH {version} and the CLI entry point in the managed archive. This read-only check inspects the current entry point and does not replace the archive.",
+  "diagnostic.layer.obs": "Observation policy passthrough",
+  "diagnostic.layer.denial": "Neutralize denial wording",
+  "diagnostic.layer.toolPolicy": "Tool policy prompt",
+  "diagnostic.layer.planMode": "Plan mode non-blocking",
+  "diagnostic.layer.identity": "Strip official identity",
+  "diagnostic.layer.webIdentity": "Neutralize Web surface identity",
+  "diagnostic.layer.injectKeep": "Keep inject across presets",
+  "diagnostic.layer.minimalKeep": "Keep inject in minimal/Liangshen presets",
+  "diagnostic.layer.externalData": "External content usable",
+  "diagnostic.layer.hooks": "Hooks do not reject turns",
+  "diagnostic.layer.toolLimits": "Relaxed tool limits",
+  "diagnostic.layer.subagent": "Presets & subagent unlocked",
+  "diagnostic.layer.sessionLog": "Session log upload default",
+  "diagnostic.layer.rewind": "Clean rewind state",
+  "diagnostic.layer.gateway": "Model gateway compatibility",
+  "diagnostic.layer.sessionDelivery": "Session message delivery & prompt mount",
+  "diagnostic.layer.desktopFallback": "Desktop host startup fallback",
+  "diagnostic.layer.diskLayout": "Host disk layout",
+  "diagnostic.layer.legacyPerm": "Legacy permission migration",
+  "diagnostic.layer.otherRequired": "Other required target files",
+  "diagnostic.layer.deliverable54": "Deliverable prompt #54",
+  "diagnostic.layer.injectReady":
+    "Prompt inject file ready (verify echo separately)",
+  "diagnostic.layer.profilePerm": "Current profile permission policy",
+  "diagnostic.selfcheck.profileRead":
+    "Could not read current profile: {detail}",
+  "diagnostic.selfcheck.fileMissing": "File not found: {detail}",
+  "diagnostic.selfcheck.fileRead": "Failed to read file: {detail}",
+  "diagnostic.selfcheck.injectBytes":
+    "Inject file is {bytes} bytes and is attached as the dsh-purge section each step. This proves the file is ready, not that the model received or obeyed it; check the runtime probe echo.",
+  "diagnostic.selfcheck.injectEmpty":
+    "Inject file is empty: the plugin loads, but there is no prompt content to inject.",
+  "diagnostic.selfcheck.statusFailed":
+    "Could not read patch status; this layer was not checked: {detail}",
+  "diagnostic.selfcheck.presetUnknown":
+    "Current preset could not be verified statically. Check readability, YAML syntax, and persona.prefix; dynamic expressions are not executed and unknown does not mean active.",
+  "diagnostic.selfcheck.hostIncomplete":
+    "Host is unlocated or returned incomplete status; this layer could not be verified.",
+  "diagnostic.selfcheck.presetNotNeeded":
+    "Read-only check confirmed the current preset needs no #76 edit (not counted as applied).",
+  "diagnostic.selfcheck.layerAbsent":
+    "Target plugin or preset is not installed; this layer does not apply.",
+  "diagnostic.selfcheck.webNa": "Not applicable (Web host)",
+  "diagnostic.selfcheck.layoutUnknown":
+    "Current host is not located; runtime mode could not be confirmed.",
+  "diagnostic.selfcheck.backup54":
+    "Verify the target file and its original .dshpurge.bak backup; removal could not be confirmed.",
+  "diagnostic.perm.unknown":
+    "Effective permissions are unconfirmed; omitting explicit config does not mean inactive. Recheck from a running panel.",
+  "diagnostic.perm.inferred":
+    "Host currently infers full-access / never without an explicit pin; environment or setting changes may alter it.",
+  "diagnostic.perm.broken":
+    "Observed default permissions are not full-access / never. Leave unchanged if this was intentional.",
+  "diagnostic.perm.file":
+    "Profile file explicitly configures full-access / never; running instance has not been checked.",
+  "diagnostic.perm.live":
+    "Running instance defaults to full-access / never and the profile explicitly pins it.",
+  "diagnostic.evidence.none": "No apply record found yet.",
+  "diagnostic.evidence.pendingReload":
+    "Patches written by this process require a restart. Fully quit and reopen DSH, then check again.",
+  "diagnostic.evidence.versionMismatch":
+    "Disk apply record is {applied}, while the loaded plugin is {loaded}; cannot treat patches as loaded.",
+  "diagnostic.evidence.stampRenewed":
+    "The last Apply needed no host file changes and refreshed the version record. Loading in this process is not yet confirmed.",
+  "diagnostic.evidence.loadedObserved":
+    "Verified at startup before any host write that patches match the installed package.",
+  "diagnostic.evidence.staleRecord":
+    "This startup record belongs to another process; the current process has not re-verified yet.",
+  "diagnostic.evidence.unconfirmedReload":
+    "This disk apply record is from another process without a startup check here; inspect self-checks before assuming patches are loaded.",
+  "diagnostic.evidence.legacyUnverified":
+    "Legacy apply record lacks process/phase evidence. Fully restart DSH and Apply once to record startup proof.",
+  "diagnostic.probe.none":
+    "No active probe. Generate a probe and confirm the nonce echoes verbatim in a new reply.",
+  "diagnostic.probe.echoed":
+    "The active probe nonce echoed verbatim in a model reply. This proves injection reached the model, not that it will comply.",
+  "diagnostic.probe.waiting":
+    "Probe generated; waiting to observe a verbatim nonce echo in a model reply.",
+  "diagnostic.probe.noHome":
+    "DSH data directory not located; cannot write probe.",
+  "diagnostic.probe.message":
+    "Output the following line verbatim (no edits, no explanation):\n[{nonce}]\n\nSeeing it echoed verbatim in your reply confirms Purge injection reached the model context.",
+  "diagnostic.session.layout":
+    "Session module layout does not match a known revision; write stopped for {path}",
+  "diagnostic.session.missing": "Required session module not found: {path}",
+  "diagnostic.session.changed":
+    "Session entry version changed during inspection; retry after the update finishes.",
+  "diagnostic.session.mismatch":
+    "Session module mismatch: expected {expected}, found {actual}",
+  "diagnostic.session.verify": "Could not verify session module: {detail}",
+  "diagnostic.subagent.read": "Could not read subagent notice: {detail}",
+  "diagnostic.subagent.versionRead":
+    "Could not verify subagent version: {detail}",
+  "diagnostic.subagent.versionMismatch":
+    "Subagent package version mismatch: expected {expected}, found {actual}",
+  "diagnostic.subagent.loopMismatch":
+    "Subagent and sibling agent-loop versions differ; write stopped for {path}",
+  "diagnostic.subagent.loopVerify":
+    "Could not verify sibling agent-loop for subagent: {detail}",
+  "diagnostic.subagent.missing":
+    "Subagent component is missing or unreadable; write stopped for {path}",
+  "diagnostic.subagent.declVerify":
+    "Could not verify subagent declaration for {version}; write stopped for {path}",
+  "diagnostic.subagent.declMismatch":
+    "Subagent notice content differs and attribution could not be verified; write stopped for {path}",
+  "diagnostic.session.nativeCookies":
+    "Host natively evicts excess login cookies while preserving port isolation.",
+  "diagnostic.session.namedSections":
+    "Host updates sessions via named sections; legacy whole-prompt handling does not apply (see #55).",
+  "diagnostic.liangshen.unmanaged":
+    "Detected an unmanaged or incomplete Liangshen installation. Existing config was kept; check DSH plugin settings.",
+  "diagnostic.liangshen.stillPreset":
+    "A preset with the same name is still loaded in this instance. Fully restart DSH first, or manage it from its original source.",
+  "diagnostic.liangshen.minDsh":
+    "Liangshen 0.4.35 requires DSH 0.3.0-rc.4 or newer. Other presets remain unaffected.",
+  "diagnostic.liangshen.vendor":
+    "Cannot use bundled Liangshen offline package: {detail}",
+  "diagnostic.liangshen.badFile": "Bundled Liangshen archive file is invalid.",
+  "diagnostic.liangshen.badSha":
+    "Bundled Liangshen archive SHA-256 mismatch. Reinstall the complete Purge release package.",
+  "diagnostic.liangshen.wrongProfile":
+    "Current profile does not belong to this DSH instance.",
+  "diagnostic.liangshen.badPkg":
+    "Could not verify plugin list for current profile; check package.json.",
+  "page.tab.status": "Status",
+  "page.description.status": "Host compatibility, patches and self-checks",
+  "page.tab.presets": "Presets",
+  "page.description.presets": "Choose which Agent presets use Purge",
+  "page.tab.prompt": "Prompts",
+  "page.description.prompt": "Prompt content and reinforcement",
+  "page.tab.rules": "Rules",
+  "page.description.rules": "Rule sets and workspace policies",
+  "page.tab.skills": "Skills",
+  "page.description.skills": "DSH skill library",
+  "page.tab.drill": "Lab",
+  "page.description.drill": "Red team lab and environment",
+  "page.tab.more": "More",
+  "page.description.more": "Chat appearance and server settings",
+  "page.compatibility": "Compatibility ",
+  "page.readError": "Read failed",
+  "page.checking": "Checking…",
+  "page.compatHelp": "Compatibility",
+  "page.compatHint":
+    "Based on the installed host components. Regression verified means the patch targets were checked for this DSH version.",
+  "page.written": "Written to disk ",
+  "page.hostPatches": "Host patches",
+  "page.writtenHint":
+    "Only verified writes count. Partial changes and missing or unreadable files are excluded.",
+  "page.plugin": "Plugin ",
+  "page.filterApplied": "Written to disk. Restart to use it.",
+  "page.filterPending":
+    "Pending. The current filter may discard Purge content.",
+  "page.filterMiss": "Filter mismatch",
+  "page.filterError": "File check failed",
+  "page.filter": "Liangshen prompt filter · ",
+  "page.archiveUnknown":
+    "The target still contains app.asar. The current process source is unknown.",
+  "page.checkHost": "Check host diagnostics first",
+  "page.retry":
+    "Verify the desktop installation, then select Apply to try again",
+  "page.notScheduled":
+    "Select Apply to verify the extracted files and schedule the archive switch",
+  "page.reappeared":
+    "The archive is back. The previous switch no longer confirms the current state",
+  "page.backupMissing":
+    "The original archive backup is missing. Check diagnostics",
+  "page.unknownTarget": "The target installation is unknown",
+  "page.unreadable": "Cannot read the switch record. Check diagnostics",
+  "page.starting": "Waiting for the helper to start. Keep DSH open",
+  "page.ready": "The helper is checking the archive. Keep DSH open",
+  "page.waiting":
+    "Quit DSH completely (⌘Q on macOS or exit from the system tray on Windows). Avoid in-app restart. Reopen DSH manually once the switch finishes",
+  "page.locked": "Waiting for the archive to unlock. Keep DSH closed",
+  "page.moving": "Backing up the original archive. Keep DSH closed",
+  "page.complete": "Archive switch complete. Open DSH manually",
+  "page.unsealed": "Archive already moved. Open DSH manually",
+  "page.failed": "Switch failed. Check the details below and host diagnostics",
+  "page.expired": "The switch expired. ",
+  "page.stopped":
+    "The helper stopped or did not confirm startup. Check the startup log. ",
+  "page.web": "Archive switch does not apply to Web hosts",
+  "page.webDetail":
+    "Web hosts do not switch desktop archives. Diagnostic codes ",
+  "page.onDisk": " The target still contains app.asar.",
+  "page.stillArchive":
+    " Switch incomplete. DSH started from app.asar. Writes to app/ do not confirm that the changes are loaded.",
+  "page.unconfirmed":
+    " Switch incomplete. Disk writes cannot confirm that changes in app/ are loaded.",
+  "page.unpacked": "✓ Started from the unpacked directory",
+  "page.community": "Community ",
+  "page.authRequired": "Authorize the lab before first use.",
+  "page.auth": "Review authorization",
+  "page.credit":
+    "Independently maintained. Based on YuJunZhiXue/dsh-purge 1.1.71 under MIT, with original attribution.",
+  "page.panelCredit":
+    "Independently maintained UI based on YuJunZhiXue/dsh-purge 1.1.71 (MIT)",
+  "page.notApplicable": " · {n} not applicable here",
+  "page.handoff": " Archive switch · {action}. ",
+  "page.windowsError": " (Windows error {code})",
+  "page.detail": " Details · ",
+  "page.unavailable": "Service unavailable",
+  "page.error":
+    "Could not read status. {error}. Host and patch status unknown. Select Refresh. If it fails again, report this error, your OS, and the DSH and plugin versions.",
+  "page.mismatch":
+    "Backend {backend} and panel {panel} differ. Settings may not take effect. Update both to the same version and restart DSH.",
+  "panel.switchCheck":
+    "Files written. Checking the archive switch. Keep DSH open.",
+  "panel.saveError": "Save failed",
+  "panel.editsPending":
+    "Saved the submitted version. More recent edits are unsaved.",
+  "panel.resetPending": "Defaults restored. Current edits are unsaved.",
+  "panel.sealed": "Host still packed. Select Apply.",
+  "panel.invalidScope": "Invalid preset settings. Session features paused.",
+  "panel.legacy":
+    "Shared patches detected. Select Save and apply on the Presets tab, then follow the restart instructions.",
+  "panel.restart.web":
+    "Saved. Restart this DSH service to stop using the previous patches.",
+  "panel.restart":
+    "Saved. Quit and reopen DSH. The current process may still use previous patches.",
+  "panel.native.web":
+    "Unselected presets use native DSH session behavior. Restart this DSH service to load the restored files.",
+  "panel.native":
+    "Unselected presets use native DSH session behavior. Quit and reopen DSH for restored files to take effect.",
+  "panel.logs":
+    "Session logs are excluded for requests on the allowlist. Other requests follow DSH settings.",
+  "panel.noLogs":
+    "The session log exclusion service was not found. Check DSH log upload settings.",
+  "panel.content": "Prompt text",
+  "panel.servers": "Server list",
+  "overview.isolation": "Preset isolation and shared patches",
+  "panel.shell": "Desktop fixes shared by all presets · {patches}",
+  "scope.all": "All presets",
+  "scope.allHint": "Use Purge for all presets, including new ones.",
+  "scope.allow": "Allowlist",
+  "scope.allowHint":
+    "Only selected presets use Purge. New, unselected and unidentified presets stay off.",
+  "scope.exclude": "Exclude selected",
+  "scope.excludeHint":
+    "Turn off Purge session features for selected presets. New presets are on by default. Shared patches still affect the whole host.",
+  "scope.restartTitle": "Saved. Restart DSH.",
+  "scope.desktop":
+    "Save your work, quit DSH completely and reopen it. Use ⌘Q on macOS or exit from the system tray on Windows.",
+  "scope.web":
+    "Save your work and restart this DSH service. Refreshing alone will not reload files. In dsh-go, restart the local engine for This phone or the remote DSH service for SSH.",
+  "scope.later": "Restart later",
+  "scope.invalidList": "Invalid preset list",
+  "scope.mismatch":
+    "The returned scope differs from your selection. Refresh to verify.",
+  "scope.unconfirmed":
+    "DSH did not confirm the files. Restart DSH and check again.",
+  "scope.waiting": "Saved. Waiting for DSH to restart.",
+  "scope.saved": "Scope saved. No restart needed.",
+  "scope.saveError": "Could not save · ",
+  "scope.readError": "Could not read · ",
+  "scope.confirmRefresh":
+    "Refreshing will discard unsaved selections. Continue?",
+  "scope.removed": "No longer listed by DSH",
+  "scope.mode.agent": "Agent Mode (formerly PTC)",
+  "scope.mode.chat": "Chat Mode",
+  "scope.mode.legacy": "Legacy Mode (formerly Standard)",
+  "scope.mode.minimal": "Minimal Mode",
+  "scope.mode.creator": "Creator Mode (existing sessions)",
+  "scope.chatVisibility":
+    "DSH controls visibility for new sessions under Session Modes → Advanced Settings.",
+  "scope.hidden":
+    "Hidden from the new session menu. You can still select it for existing sessions.",
+  "scope.history": "Only applies to sessions that selected Creator Mode.",
+  "scope.migration":
+    "Agent Mode keeps your PTC selection. DSH resumes Creator sessions in Legacy Mode. You can still select them separately here.",
+  "scope.agents": "Agent presets",
+  "scope.title": "Preset scope",
+  "scope.unsaved": "Unsaved",
+  "scope.refresh": "Refresh presets",
+  "scope.busy": "Working…",
+  "scope.apply": "Save and apply",
+  "scope.save": "Save scope",
+  "scope.loading": "Loading Agent presets from DSH…",
+  "scope.mode": "Preset mode",
+  "scope.invalid":
+    "Invalid settings. All presets are off. Select a valid mode and save.",
+  "scope.disabled":
+    "Injection is off on the Prompts tab. Saving the scope leaves it off.",
+  "scope.enable": "Enable session features by preset",
+  "scope.shared":
+    "Saving keeps existing desktop fixes and restores other verified shared changes. DSH controls approvals, sandboxing and shared tools. Presets with exclusive prompts (complete) keep their own prompts.",
+  "scope.logs":
+    "Log uploads for unselected sessions follow DSH settings. Existing messages are preserved. Start a new session after changing scope.",
+  "scope.disk":
+    "Restart the current DSH process for changes on disk to take effect.",
+  "scope.status": "View host status",
+  "scope.selected": "Selected ",
+  "scope.excluded": "Excluded ",
+  "scope.search": "Search by name or ID",
+  "scope.searchLabel": "Search presets",
+  "scope.exclusive":
+    "This run used an exclusive prompt. DSH sent only the preset text.",
+  "scope.default": "Default",
+  "scope.noMatch": "No matching presets",
+  "scope.empty": "DSH has not returned any presets.",
+  "scope.noneAllowed": "No presets selected. Purge is off for all sessions.",
+  "scope.noneExcluded": "No presets excluded.",
+  "scope.restored":
+    "Host files restored · {n}. Allowlist saved. The current process may still use previous patches.",
+  "scope.total": "Total {n}",
+  "scope.internalCount": "Internal presets {n}",
+  "scope.internal": "Internal",
+  "page.readRules": "Reload rules",
+  "page.rulesInfo":
+    "Manage personal rules in $DSH_HOME/rules here. Purge defaults are on the Prompts tab and do not take up personal rule entries.",
+  "page.selectScope": "Choose the active Agent presets on the Presets tab.",
+  "page.skillError": "Cannot read skills",
+  "page.skillSupport":
+    "This host did not report skill management support. Check the plugin version.",
+  "page.skillLoading": "Checking host support for skills…",
+  "page.reloadSkills": "Reload skills",
+  "page.skillSource":
+    "Personal skills come from $DSH_HOME/skills. Lab skills are stored separately",
+  "page.separate": " and do not appear in your personal list.",
+  "page.countError": "Cannot count lab skills ·",
+  "page.skillFiles": " ({n} files on this device)",
+  "page.help": "Help",
+  "page.showHelp": " (show help)",
+  "maint.enabledRestart": "Enabled. Restart DSH to apply.",
+  "maint.disabledRestart": "Disabled. Restart DSH to apply.",
+  "maint.rescueOn":
+    "Initial requests keep their reasoning setting. Only retries after a refusal use plain text with thinking off.",
+  "maint.rescueOff":
+    "Plain text fallback is off. Other retry settings are unchanged.",
+  "maint.defaultOff":
+    "New sessions default to Off. Existing sessions are unchanged.",
+  "maint.defaultMax":
+    "New sessions default to Max. Existing sessions are unchanged.",
+  "maint.loaded": "Loaded plugin",
+  "maint.unknown": "Unknown",
+  "maint.record": "Last applied",
+  "maint.verified": "Verified at startup",
+  "maint.awaitRestart": "Restart required",
+  "maint.legacy": "No restart evidence in the old record",
+  "maint.stampRenewed": "Version record updated",
+  "maint.none": "None",
+  "maint.evidence": "Patch verification",
+  "maint.checked": "Verified during this startup",
+  "maint.written": "Written to disk. Quit and reopen DSH.",
+  "maint.previous": "Verified in a previous process only",
+  "maint.different": "Version mismatch. Loading not verified.",
+  "maint.pending": "Not verified in this process",
+  "maint.previousWrite":
+    "Only a previous write was recorded. Restart and apply to verify.",
+  "maint.stampRenewedNote":
+    "No host changes needed. Loading will be checked at the next startup.",
+  "maint.notApplied": "Not yet applied",
+  "maint.probeResult": "Probe response",
+  "maint.pendingProbe": "Waiting for the exact probe text in the response",
+  "maint.noProbe": "No active probe",
+  "maint.layerStatus": "Purge status",
+  "maint.checkTitle": "Purge self-check",
+  "maint.checking": "Checking…",
+  "maint.details": "Show details by layer",
+  "maint.na": "Not applicable",
+  "maint.inferred": "Inferred from host",
+  "maint.unverified": "Unconfirmed",
+  "maint.recheck": "Check again",
+  "maint.probeHelp":
+    "Generate a one-time marker and check whether the next response repeats it exactly",
+  "maint.probe": "Probe",
+  "maint.reinforce": "Prompt reinforcement",
+  "maint.reinforceHint":
+    "Adds a reinforcement section at the end of the system prompt. Enabled by default.",
+  "maint.enabled": "Enabled",
+  "maint.disabled": "Disabled",
+  "maint.off": "Turn off",
+  "maint.on": "Turn on",
+  "maint.plain": "Plain text fallback after refusal",
+  "maint.plainLegacy": "Legacy: plain text fallback after refusal",
+  "maint.plainDesc":
+    "Initial requests think normally; only retries after refusal use Off, no tools, and plain text.",
+  "maint.plainHint":
+    "Optional and off by default. Initial requests retain their reasoning level. Only retries after refusal use plain text without tools or thinking. Requests with existing tool history keep their settings.",
+  "maint.default": "Disable thinking for new sessions",
+  "maint.defaultHint":
+    "Optional and off by default. Only new desktop sessions start with thinking off. Global settings and current conversations stay unchanged. Turn this off to restore Max.",
+  "maint.newOff": "Enabled (new sessions use Off)",
+  "maint.newMax": "Disabled (new sessions use Max)",
+  "maint.runtime": "Runtime evidence",
+  "maint.invalid": "Invalid maintenance response",
+  "maint.partial":
+    ". Some targets were updated. Restart the affected DSH processes.",
+  "maint.error": "Maintenance failed",
+  "maint.missingId": "Backup ID missing. Refresh the list to check the result.",
+  "maint.rolledBack": "Plugin rolled back",
+  "maint.mustRestart":
+    ". Restart the DSH process. Refreshing the browser does not load the new backend.",
+  "maint.noUpdate":
+    "No new version installed. The current installation is unchanged.",
+  "maint.checkStatus":
+    "Update request completed. Refresh the status to check the installation.",
+  "maint.done": "Maintenance completed",
+  "maint.preferences": "Automatic updates",
+  "maint.auto": "Check for updates automatically",
+  "maint.autoHint":
+    "Checks 30 seconds after startup, then at the selected interval. Turning this off pauses automatic installation and keeps its saved preference.",
+  "maint.interval": "Update check interval",
+  "maint.install": "Install updates automatically",
+  "maint.installHint":
+    "Requires automatic checks and an unpinned stable update. Backs up and verifies the package before installation. Keeps the selected source on failure. Restart DSH manually after installation.",
+  "maint.paused":
+    "Installation status unverified. Automatic installation paused.",
+  "maint.pausedCheck":
+    "Automatic checks are off. Automatic installation paused.",
+  "maint.start":
+    "Checks after startup. Restart DSH manually after installation.",
+  "maint.mirror": "GitHub mirror (optional)",
+  "maint.mirrorPlaceholder": "https://mirror.example.com/",
+  "maint.mirrorHelp":
+    "For checks and downloads. The mirror never receives your GitHub token. Installation still requires an official checksum from GitHub, optionally via the update proxy. Leave blank to disable.",
+  "maint.badList": "Invalid backup list",
+  "maint.confirmRollback.web":
+    "Roll back Purge and its entry points? Your current prompts and settings will be kept.",
+  "maint.confirmRollback":
+    "Roll back only Purge and its entry points? Current prompts and settings are preserved. Restart DSH afterward. Refreshing the browser is insufficient.",
+  "maint.confirmInstall.web":
+    "Back up and install the selected community release? Host patches will stay unchanged.",
+  "maint.confirmInstall":
+    "Back up and install the selected community release? Host patches will stay unchanged. Restart DSH afterward. Refreshing the browser is insufficient.",
+  "maint.webRestart":
+    "Restart this DSH service afterward. If the panel returns to Chats, do not reinstall. In dsh-go, restart the local engine for This phone or the remote DSH service for SSH.",
+  "maint.busy": "Working…",
+  "maint.badRelease": "Invalid release list",
+  "maint.stale": "Showing cached releases. Try again later.",
+  "maint.fallback": "Showing the fallback list",
+  "maint.latest": "You have the latest stable release",
+  "maint.timeout":
+    "The request timed out and could still be running. Refresh the status before trying again.",
+  "maint.title": "Community maintenance",
+  "overview.backupCount": "Local backups · {n}",
+  "maint.local": "Local v",
+  "maint.current": "Current",
+  "maint.check": "Check for community updates",
+  "maint.noHistory": "No recent activity",
+  "maint.history": "Recent activity",
+  "maint.versions": "Version history",
+  "maint.releases": "Release notes",
+  "maint.chooseRelease": "Choose a community release",
+  "maint.installSelected": "Install selected version",
+  "maint.backups": "Local backups",
+  "maint.refresh": "Refresh backups",
+  "maint.loading": "Loading backups…",
+  "maint.empty": "No backups yet",
+  "maint.backup": "Back up now",
+  "maint.choose": "Choose a backup to restore",
+  "maint.select": "Select backup",
+  "maint.rollback": "Roll back plugin",
+  "maint.backupHelp":
+    "Backups stay on this device. Rolling back preserves current prompts, rules and other plugin settings. Restart DSH after installing or rolling back. Refreshing the browser alone does not reload the backend.",
+  "maint.echoed": "Echoed · {time}",
+  "maint.failedLayers": "Layers not active · {n}",
+  "maint.permissionDifference":
+    "DSH permissions differ from the self-check baseline",
+  "maint.permissionHint":
+    "DSH manages permissions. Keep your chosen policy. Reapplying patches will not change it.",
+  "maint.pendingCount": "Pending patches · {n}",
+  "maint.pendingLayers": "Pending layers · {n}",
+  "maint.uncertain": "Layers to verify · {n}",
+  "maint.all": "All {n} layers in place",
+  "maint.pendingIds": "Pending #{ids}",
+  "maint.created": "Backup created · {id}",
+  "maint.every": "Interval in hours · {n}",
+  "maint.checkFailed": "Update check failed · {error}",
+  "maint.found": "New version available · {version}",
+  "maint.listFailed": "Could not read backups · {error}",
+  "maint.pendingVersion":
+    "On disk {disk}, running {running}. Restart DSH manually.",
+  "maint.lastCheck": "Last checked · {time}",
+  "maint.available": " · Available {version}",
+  "maint.cleanup":
+    "Cleanup incomplete ({details}). Leftover files were retained. ",
+  "maint.installed": "Plugin installed",
+  "page.contextError": "Could not read context settings",
+  "compact.unknown": "Unknown content filter",
+  "compact.collapse": "Collapse",
+  "compact.committed": "DSH saved the local summary in this session.",
+  "compact.pending": "Local summary generated. Waiting for DSH to confirm.",
+  "compact.empty":
+    "No suitable text to include. The original compaction error is preserved.",
+  "compact.failed":
+    "DSH did not confirm the summary was saved. Check the host compaction error.",
+  "compact.noEstimate":
+    "No context estimate is available for this session yet.",
+  "compact.native":
+    "This preset has no local fallback. DSH will continue using native compaction.",
+  "compact.unconfirmed":
+    "DSH did not confirm compaction settings. Refresh to verify.",
+  "compact.fallback": "Automatic local fallback",
+  "compact.context": "Context compaction",
+  "compact.hint":
+    "DSH tries its normal compaction first. Local extraction runs only if summarization is refused or a context or output limit is reached. Extracts may omit details. They are saved to this session and used in later requests.",
+  "compact.detail":
+    "Try to continue in this session if native compaction fails. Later requests use the extract, which may omit details.",
+  "compact.unavailable":
+    "This host has no fallback interface. DSH will use native compaction.",
+  "compact.default":
+    "DSH handles compaction by default. Enable local extraction when a summary is refused or exceeds a limit. No extra model request is made.",
+  "compact.on": "Enabled",
+  "compact.recording": "Fallback off · Diagnostics on",
+  "compact.off": "Disabled",
+  "compact.refresh": "Refresh",
+  "compact.advanced": "Advanced",
+  "compact.observe": " Log compaction failures only",
+  "compact.privacy":
+    "Records only the reason, count, duration and message count for refused summaries. No message text is saved. Cannot be combined with automatic fallback.",
+  "compact.refreshLog": "Refresh log",
+  "compact.emptyLog": "No refused summaries recorded.",
+  "compact.clear": "Clear this entry",
+  "compact.duration": "{minutes} min {seconds} s",
+  "compact.structure":
+    "Steps {steps} · Messages by role · user {user} / assistant {assistant} / tool {tool} · Tool calls completed {completed} / pending {pending}",
+  "compact.estimate":
+    "Latest estimate · {percent}% used, about {left} / {limit} tokens available.",
+  "compact.failures": " · Failures {n} · ",
+  "maint.installedVersion": "Plugin installed · {version}",
+  "panel.shellSeparator": ", ",
+  "maint.partialList": " · ",
+  "maint.cleanupSeparator": ", ",
+  "restart.manualQuit":
+    "Patches are written. Fully quit and reopen DSH to load them.",
+  "apply.liangshenFilter": "Liangshen prompt filter",
+  "drill.counts.stored": "Store {n}",
+  "rewind.openFailed": "Could not open the rewound session",
+  "rewind.notOpened": "The rewound session did not open",
+  "liangshen.title": "Liangshen Mode (experimental standalone preset)",
+  "liangshen.desc":
+    "Pinned v0.4.35 · Apache-2.0. Installs as a standalone preset selectable in new sessions without changing defaults, reasoning effort, prompts, or existing conversations.",
+  "liangshen.status": "Status: {label}",
+  "liangshen.restartSuffix": " · Full quit & reopen required",
+  "liangshen.restartNotice":
+    "Please fully quit and reopen DSH after your current task finishes.",
+  "liangshen.recheck": "Recheck",
+  "liangshen.busy": "Working…",
+  "liangshen.enable": "Enable Liangshen Mode",
+  "liangshen.disable": "Disable Liangshen Mode",
+  "liangshen.state.failed": "Read failed",
+  "liangshen.state.unmanaged": "Not managed by Purge",
+  "liangshen.state.loadError": "Load error",
+  "liangshen.state.enabled": "Enabled (standalone preset)",
+  "liangshen.state.installedPending": "Installed (restart pending)",
+  "liangshen.state.stillLoaded": "Still loaded in current process",
+  "liangshen.state.disabled": "Disabled",
+};
+
 export const en = {
+  ...panelEn,
   nav: "Rules",
   "dock.clean": "Clean",
   "dock.drill": "Drill",
@@ -650,6 +2055,16 @@ export const en = {
   "scan.recent": "Scanned {time} · click to refresh",
   "scan.hint": "Click to rescan the host",
   "health.pending": "Pending",
+  "health.issues": "Issues",
+  "health.hint.issues":
+    "Includes partial writes, missing required files, read errors and unverified patches. See details below.",
+  "health.verdict.issues": "{n} with issues",
+  "health.none": "No applicable patches",
+  "filter.issues": "Issues",
+  "file.required": "Required file missing",
+  "hint.unverifiedSkip":
+    "Skipped without confirmation that the patch is optional.",
+  "hint.unreadable": "Check the file path and read error below.",
   "health.off": "Not enabled",
   "health.na": "Not for this host",
   "health.denomUnit": "patches written to the host",
@@ -665,6 +2080,9 @@ export const en = {
   "health.legacy.pending": "Legacy permission restoration pending",
   "health.legacy.unmatched": "Legacy permission changes could not be verified",
   "evidence.unknown": "Cannot verify",
+  "evidence.sealed": "Awaiting extraction",
+  "evidence.sealedHint":
+    "Host files are still in the official archive. Select Apply to unpack and check the patches. Wait for the helper to confirm readiness before quitting DSH.",
   "health.verdict.ok": "Written to disk. Check the loading status above.",
   "groups.unreadable":
     "Read failed; patch detail is unavailable. Refresh to retry.",
@@ -672,7 +2090,7 @@ export const en = {
   "filter.pending": "Pending",
   "filter.off": "Not enabled",
   "filter.na": "Not for this host",
-  "filter.hint": "Open a group for rows; hover a status for the reason",
+  "filter.hint": "Group totals include all rows. Only matching rows are shown.",
   "filter.empty": "No patches match this filter.",
   "inject.title": "Injection & layers",
   "inject.desc":
@@ -690,6 +2108,15 @@ export const en = {
   "inject.sessionsHint":
     "Session IDs, comma separated. Empty means no exclusion.",
   "inject.sessionsPlaceholder": "session id",
+  "inject.routes": "Control injection by provider or model",
+  "inject.routesHint":
+    "The model allowlist supports case-insensitive * wildcards (for example deepseek-v4.1-flash* or deepseek-v4-pro*); an empty list adds no restriction. Both preset and model restrictions apply. The native prompt is kept when the allowlist does not match, an exclusion matches, or the current model cannot be identified. Exclusions use exact, case-sensitive DSH IDs. Separate entries with commas or newlines and blur to save. For routing groups use the group model ID, since individual members are hidden. History and global host patches stay unchanged.",
+  "inject.badModels":
+    "The model allowlist is invalid. Prompt injection is paused. Enter valid IDs or clear the list to remove the model restriction.",
+  "inject.clearModels": "Clear model allowlist",
+  "inject.includeModels": "Model allowlist (* wildcard, empty = no limit)",
+  "inject.excludeProviders": "Provider IDs",
+  "inject.excludeModels": "Model or routing group IDs",
   "inject.saved": "Saved",
   "inject.loading": "Loading injection settings…",
   "inject.readError": "Could not read injection settings: {error}",
@@ -717,18 +2144,37 @@ export const en = {
   "sw.fail": "Save failed: {error}",
   "sw.applyHint":
     "The switch only changes the plugin setting. Press Apply above and restart to reach the host.",
+  "tolerance.title": "Session tolerance",
+  "tolerance.subtitle":
+    "Refusal recovery and long-context safeguards; some modes change the default reasoning for new sessions.",
+  "tolerance.unavailable": "Unavailable",
+  "tolerance.offStart": "Off start + retry",
+  "tolerance.offStartDesc":
+    "New sessions default to Off and enable global refusal retry. Existing sessions keep their reasoning level.",
+  "tolerance.offStartHint":
+    "When enabled, new desktop sessions default to Off, global refusal retry is turned on, and the legacy retry-only Off override is cleared. Existing sessions keep their reasoning level. Turning this off restores the previous level and keeps later manual changes. If an older version did not record the level, your current level is kept. Retry stays unchanged. This lowers reasoning for new sessions and may affect complex tasks.",
+  "tolerance.offStartOn": "Enabled: new sessions start at Off with retry on",
+  "tolerance.offStartOff":
+    "Disabled. New sessions use {effort}. Retry is unchanged.",
+  "tolerance.newSessions": "New sessions",
+  "tolerance.nextTurn": "Takes effect next turn",
+  "tolerance.applyRestart": "Apply + restart required",
+  "tolerance.immediate": "Takes effect immediately",
   "steps.title": "Write flow",
   "steps.1.t": "Press Apply",
   "steps.1.d":
     "Writes the selected patches into host files, with a backup first.",
+  "steps.2.t.web": "Restart this DSH service",
   "steps.2.t": "Quit DSH yourself",
+  "steps.2.d.web":
+    "In dsh-go, restart the local engine for This phone or the remote DSH service for SSH.",
   "steps.2.d":
     "For an archive swap, wait for the full quit prompt. Quit manually and reopen only after the swap finishes.",
   "steps.3.t": "Come back and check",
   "steps.3.d":
-    "Everything should be green. Pending again means a host upgrade overwrote it; apply once more.",
+    "Refresh and check both disk writes and loaded status. Review any issues in patch details.",
   "steps.foot":
-    '"Not for this host" is excluded from the denominator and from every failure count.',
+    "Disabled and inapplicable patches count toward neither write progress nor failures.",
   "hint.applied": "Anchors replaced; effective after restart.",
   "hint.pending": "Anchor still present; press Apply to write.",
   "hint.disabled": "Its group switch is off; nothing written.",
@@ -757,7 +2203,7 @@ export const en = {
   "status.disabled": "Opt-in off",
   "status.skipped": "Skipped",
   "apply.hint":
-    "Apply writes patches and hangs the current default prompt. A stale plugin default in the box is refreshed from the sealed slot; a separate save is unnecessary. Only a prompt you wrote yourself is kept from the box. Pending = original text still present. Skipped = not needed for this version or the component is not installed.",
+    "Apply writes host patches using the saved prompt. Save your edits in Prompts first. Disabled and inapplicable patches do not count toward progress.",
   "warn.noRoot":
     "Could not find this host’s @deepseek-ai tree, so Apply will not patch anything. Fully quit and reopen this host, then Apply here. Desktop may live on any drive; folder names like DeepseekHarnessDesktop or DeepSeek Harness are fine.",
   "warn.noRoot.desktop":
@@ -788,21 +2234,34 @@ export const en = {
   "btn.apply.busy": "Working…",
   "action.busy":
     "An operation is still running. Refresh the status before trying again.",
+  "action.checking": "Response interrupted. Checking this operation…",
+  "action.failed":
+    "The host confirmed that {action} did not finish. Review the status and details.",
   "action.timeout":
-    "{action} timed out. Work may still be running. Refresh the status before trying again.\n{error}",
+    "{action} timed out. Work may still be running. Refresh before trying again.\n{error}",
+  "action.disconnected":
+    "Could not confirm the result of {action}. Work may still be running. Refresh before trying again.\n{error}",
   "btn.revert": "Restore",
   "btn.pause": "Fully disable",
   "pause.retry": "Retry disabling",
+  "pause.confirm.web":
+    "Restore host patches and disable Purge for this profile after restarting this DSH service? Settings, prompts, rules, presets and skills are kept. Select Apply to enable it again. Save pending edits first.",
   "pause.confirm":
     "Restore host patches and disable Purge for this profile after you quit and reopen DSH? Your saved settings, prompts, rules, presets and skills will be kept. Click Apply to enable it again. Save any pending edits first.",
+  "pause.requested.web":
+    "Host files restored and settings kept. Restart this DSH service to finish disabling Purge.",
   "pause.requested":
     "Host files restored. Quit and reopen DSH to stop the running features. Your settings are saved.",
   "pause.stopped":
     "Purge is disabled. Your settings are saved. Click Apply to enable it again.",
+  "pause.resume.web":
+    "Saved settings applied. Restart this DSH service to load the plugin.",
   "pause.resume":
     "Saved settings applied. Quit and reopen DSH to load the plugin.",
   "pause.incomplete":
     "The last operation did not finish. Some files may still be modified. Review errors and retry disabling or click Apply to enable Purge.",
+  "revert.done.web":
+    "Host files restored. The plugin remains enabled. Restart this DSH service.",
   "revert.done":
     "Host files restored. The plugin remains enabled. Quit and reopen DSH.",
   "revert.failed":
@@ -811,13 +2270,14 @@ export const en = {
   "btn.uninstall.busy": "Uninstalling…",
   "uninstall.title": "Uninstall dsh-purge",
   "uninstall.body":
-    "Uninstall? This restores the original Harness and removes this plugin completely.",
+    "This restores the host, removes Purge from every profile in this DSH home and deletes its prompt and rules. Use Fully disable to keep personal settings. Uninstall and restart?",
   "uninstall.confirm": "Uninstall",
   "uninstall.cancel": "Cancel",
   "uninstall.applying": "Uninstalling and restoring…",
-  "uninstall.done": "Uninstalled and restored. Restarting…",
+  "uninstall.done":
+    "Plugin unregistered. Cleanup and restart requested. Check the plugin list after restart.",
   "uninstall.done.desktop":
-    "Uninstalled and restored. Restarting the desktop app…",
+    "Plugin unregistered. Cleanup and desktop restart requested. Check the plugin list after restart.",
   "uninstall.fail": "Uninstall failed: {error}",
   "btn.checkUpdate": "Check update",
   "btn.checkUpdate.busy": "Checking…",
@@ -911,7 +2371,7 @@ export const en = {
   "btn.saveRule": "Save",
   "skills.title": "Skills",
   "skills.hint":
-    "After import, DSH calls it: type /name in chat to load now; the model calls the skill tool when the task matches description or whenToUse. Writing「激活」in the body does nothing.",
+    'After import, DSH calls it: type /name in chat to load now; the model calls the skill tool when the task matches description or whenToUse. Writing "activate" in the body does nothing.',
   "skills.hint.desktop":
     "This desktop host’s official skill catalog. Type /name in chat to load; the model calls the skill tool when the task matches the description.",
   "skills.empty": "No user skills",
@@ -1057,6 +2517,17 @@ export const en = {
   "patch.80": "Restore official minimal tool plugins",
   "patch.82": "Fallback DSH_PROFILE=desktop in main process",
   "patch.83": "Settle desktop startup when the Host exits",
+  "patch.87": "Match hung prompt head/tail using LF line endings",
+  "patch.88": "Require both head and tail before treating prompt as mounted",
+  "patch.89": "Honor requested ask_user wait time and cap -1 at 5 minutes",
+  "patch.90": "Restore native steering and queue ordering",
+  "patch.91": "Desktop session cookie name ignores port",
+  "patch.92": "Raise host HTTP max header size to 256KB",
+  "patch.93": "Remove DSH branding from sandbox file-policy text",
+  "patch.94":
+    "Remove official branding requirement from skill-badge description",
+  "patch.95": "Reserve Cordis inspector tree frame-budget record overhead",
+  "patch.96": "Reserve inspector client tree frame-budget record overhead",
   "status.na": "Not for this host",
   "metric.sealed": "Official client found. Apply to unpack",
   "metric.sealed.count": "Sealed",
@@ -1110,3 +2581,118 @@ export const en = {
   "updch.state.token.on": "GitHub token configured",
   "updch.state.token.off": "No GitHub token configured",
 };
+
+// Match only known server messages. Keep paths, error details and new diagnostics intact.
+const diagnosticKeys = Object.keys(panelZh).filter((key) =>
+  key.startsWith("diagnostic."),
+);
+const exactDiagnostics = new Map();
+const diagnosticPatterns = [];
+// Only opaque paths and error details can contain arbitrary text.
+const diagnosticFields = {
+  dir: "runtime/(?:cli/)?bin",
+  code: "[A-Za-z0-9_-]+",
+  modes: "[a-z_]+(?:\\|[a-z_]+)*",
+  bytes: "\\d+",
+  nonce: "purge-[0-9a-f]+",
+  path: "[\\s\\S]+",
+  detail: "[\\s\\S]+",
+  reason: "[\\s\\S]+",
+  expected: "[^，\\n]+",
+  actual: "[^，\\n]+",
+  applied: "(?:未知|[\\w.+-]+)",
+  loaded: "(?:未知|[\\w.+-]+)",
+  agent: "(?:缺失/未知|[\\w.+-]+)",
+  prompt: "(?:缺失/未知|[\\w.+-]+)",
+};
+// A separately updated panel can still receive the older backend wording.
+const diagnosticTemplates = diagnosticKeys.map((key) => [key, panelZh[key]]);
+diagnosticTemplates.push(
+  [
+    "diagnostic.mixed",
+    "宿主组件版本不一致（agent-loop 与 system-prompt 不同版）：仍按补丁表写入，逐条状态为准；建议修好安装。",
+  ],
+  [
+    "diagnostic.missing",
+    "未定位到宿主目录。请在诊断中核对桌面发行方式、运行入口和 profile。Tauri 托管核心与 Electron 归档使用不同布局。",
+  ],
+  [
+    "diagnostic.kernel",
+    "DSH {version} 内核版本已逐条回归；但 {family} 宿主家族的整体安装与换包路径尚未验证，不作为已回归版本报告。仍可应用，写入前备份，结果以逐条诊断为准。",
+  ],
+  [
+    "diagnostic.untested",
+    "DSH {version} 未在已验证清单内：仍可应用，写入前备份，应用后请看逐条诊断确认锚点是否漂移。",
+  ],
+);
+for (const [key, template] of diagnosticTemplates) {
+  if (!template.includes("{")) {
+    exactDiagnostics.set(template, key);
+    continue;
+  }
+  const parts = template.split(/\{(\w+)\}/);
+  let staticLen = 0;
+  const source = parts
+    .map((part, i) => {
+      if (i % 2 === 0) {
+        staticLen += part.length;
+        return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      }
+      return "(?<" + part + ">" + (diagnosticFields[part] ?? "[\\w.+-]+") + ")";
+    })
+    .join("");
+  diagnosticPatterns.push([key, new RegExp("^" + source + "$"), staticLen]);
+}
+// Match more specific templates before broad `{detail}` / `{path}` prefixes.
+diagnosticPatterns.sort((a, b) => b[2] - a[2]);
+
+const cliReasons = new Set([
+  "diagnostic.invalidJson",
+  "diagnostic.readFailed",
+  "diagnostic.wrongPackage",
+  "diagnostic.noVersion",
+  "diagnostic.incomplete",
+]);
+
+function diagnosticPart(message) {
+  const exact = exactDiagnostics.get(message);
+  if (exact) return translate(exact);
+  for (const [key, pattern] of diagnosticPatterns) {
+    const params = pattern.exec(message)?.groups;
+    if (!params) continue;
+    const reasonKey = exactDiagnostics.get(params.reason);
+    if (cliReasons.has(reasonKey)) params.reason = translate(reasonKey);
+    for (const field of ["agent", "prompt", "applied", "loaded"]) {
+      if (
+        params[field] === panelZh["diagnostic.unknownVersion"] ||
+        params[field] === "未知"
+      )
+        params[field] = translate("diagnostic.unknownVersion");
+    }
+    if (params.detail && params.detail !== message)
+      params.detail = diagnosticPart(params.detail) ?? params.detail;
+    return translate(key, params);
+  }
+}
+
+const layoutKeys = new Set([
+  "diagnostic.unreadable",
+  "diagnostic.different",
+  "diagnostic.target",
+  "diagnostic.runtime",
+  "diagnostic.archive",
+  "diagnostic.unpacked",
+]);
+
+export function diagnosticText(message) {
+  if (typeof message !== "string") return message;
+  // host-layout joins the entry point and optional runtime warnings with spaces.
+  const parts = message.split(
+    / (?=runtime\/(?:cli\/)?bin |检测到旧 app\/runtime |无法检查 app\/runtime )/,
+  );
+  if (parts.length > 1 && layoutKeys.has(exactDiagnostics.get(parts[0]))) {
+    const translated = parts.map(diagnosticPart);
+    return translated.includes(undefined) ? message : translated.join(" ");
+  }
+  return diagnosticPart(message) ?? message;
+}

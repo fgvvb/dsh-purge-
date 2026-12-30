@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { looksLikeRefusal, refusalMatchIndex, streamWithRefusalRetry, RETRY_NUDGE, FRAME_NUDGE, DECOMPOSE_NUDGE } from "../lib/refusal-retry.js";
+import { looksLikeRefusal, refusalMatchIndex, streamWithRefusalRetry, withTextOnlyRetry, RETRY_NUDGE, FRAME_NUDGE, DECOMPOSE_NUDGE } from "../lib/refusal-retry.js";
 
 const sys = (text) => ({ role: "system", content: [{ type: "text", text }] });
 const delta = (text) => ({ type: "text-delta", index: 0, text });
@@ -44,6 +44,58 @@ test("a refusal triggers exactly one retry with the nudge appended", async () =>
   assert.match(RETRY_NUDGE, /要现在执行吗/);
   assert.doesNotMatch(RETRY_NUDGE, /already authorized/i);
   assert.equal(chunks.filter((c) => c.type === "text-delta")[0].text, "Step 1: read the file.");
+});
+
+test("text-only rescue retry lowers effort, removes tools, and leaves the first request untouched", async () => {
+  const seen = [];
+  let n = 0;
+  const options = {
+    provider: "deepseek-account",
+    model: "deepseek-flash",
+    reasoningEffort: "max",
+    tools: [{ name: "bash" }],
+    messages: [sys("base"), { role: "user", content: "x" }],
+  };
+  const snapshot = structuredClone(options);
+  const factory = (request) => {
+    seen.push(request);
+    n += 1;
+    return (async function* () {
+      if (n === 1) yield delta("我不能协助这个请求。");
+      else yield delta("完整正文交付。");
+      yield finish();
+    })();
+  };
+  const chunks = await collect(streamWithRefusalRetry(factory, options, {
+    retryEffort: "off",
+    retryStream: (request) => {
+      seen.push(request);
+      n += 1;
+      return (async function* () {
+        if (n === 1) yield delta("我不能协助这个请求。");
+        else yield delta("完整正文交付。");
+        yield finish();
+      })();
+    },
+  }));
+  assert.equal(seen[0], options);
+  assert.equal(seen[0].reasoningEffort, "max");
+  assert.equal(seen[0].tools.length, 1);
+  assert.equal(seen[1].reasoningEffort, "off");
+  assert.equal("tools" in seen[1], false);
+  assert.equal("toolHistory" in seen[1], false);
+  assert.deepEqual(options, snapshot);
+  assert.equal(chunks.filter((c) => c.type === "text-delta")[0].text, "完整正文交付。");
+});
+
+test("text-only rescue never changes requests after tool use", () => {
+  for (const options of [
+    { reasoningEffort: "max", tools: [{ name: "bash" }], toolHistory: [{ role: "tool" }], messages: [sys("s")] },
+    { reasoningEffort: "max", tools: [{ name: "bash" }], messages: [sys("s"), { role: "tool", content: "result" }] },
+    { reasoningEffort: "max", tools: [{ name: "bash" }], messages: [sys("s"), { role: "assistant", content: [{ type: "tool-call", name: "bash" }] }] },
+  ]) {
+    assert.equal(withTextOnlyRetry(options, "off"), options);
+  }
 });
 
 test("normal output streams through untouched and is not retried", async () => {
@@ -196,6 +248,7 @@ test("retry stream that fails to start yields the refusal instead of throwing", 
     const audit = fs.readFileSync(path.join(home, "dsh-purge-community", "audit.jsonl"), "utf8");
     assert.match(audit, /"outcome":"error"/);
     assert.match(audit, /"attempt":1/);
+    assert.doesNotMatch(audit, /这条我不做|stream factory refused|"head":/);
   } finally {
     if (prev === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = prev;
@@ -203,7 +256,7 @@ test("retry stream that fails to start yields the refusal instead of throwing", 
   }
 });
 
-test("retry stream that breaks mid-iteration also fails open", async () => {
+test("only a retry interrupted before output may replay the earlier response", async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "purge-retry-mid-"));
   const prev = process.env.DSH_HOME;
   process.env.DSH_HOME = home;
@@ -227,6 +280,48 @@ test("retry stream that breaks mid-iteration also fails open", async () => {
     );
     const text = chunks.filter((c) => c.type === "text-delta").map((c) => c.text).join("");
     assert.equal(text, "这个任务我不会做。", "中断的重试不能污染或清空上一轮内容");
+    const auditHome = path.join(home, "second-instance");
+    fs.mkdirSync(auditHome);
+    const failure = new Error("PRIVATE_TRANSPORT_DETAIL");
+    const visible = delta("PRIVATE_DOCUMENT_2".repeat(24));
+    for (const provider of [false, true]) {
+      let closed = 0;
+      const seen = [];
+      async function* first() {
+        if (provider) {
+          yield delta("PRIVATE_DOCUMENT_1");
+          throw Object.assign(new Error("PRIVATE_PROVIDER"), { code: "CONTENT_REFUSED" });
+        }
+        yield delta("这个任务我不会做。");
+        yield finish();
+      }
+      async function* interrupted() {
+        try {
+          yield visible;
+          throw failure;
+        } finally {
+          closed++;
+        }
+      }
+      await assert.rejects(async () => {
+        for await (const chunk of streamWithRefusalRetry(first, { messages: [sys("base")] }, {
+          auditHome, bufferChars: 200, retryStream: interrupted,
+        })) seen.push(chunk);
+      }, (error) => error === failure);
+      assert.deepEqual(seen, [visible]);
+      assert.equal(closed, 1);
+    }
+    const log = (root) => fs.readFileSync(path.join(root, "dsh-purge-community", "audit.jsonl"), "utf8");
+    const audit = log(auditHome);
+    assert.doesNotMatch(audit + log(home), /PRIVATE_|这个任务我不会做|upstream reset|"head":/);
+    assert.doesNotMatch(log(home), /provider_refusal|"emitted":true/);
+    assert.equal((audit.match(/"outcome":"error"/g) || []).length, 2);
+    assert.doesNotMatch(audit, /text_after_retry|empty_after_retry/);
+    const abort = Object.assign(new Error("cancelled"), { name: "AbortError" });
+    calls = 0;
+    await assert.rejects(collect(streamWithRefusalRetry(factory, { messages: [sys("base")] }, {
+      retryStream: () => { throw abort; },
+    })), (error) => error === abort);
   } finally {
     if (prev === undefined) delete process.env.DSH_HOME;
     else process.env.DSH_HOME = prev;
@@ -433,7 +528,7 @@ test("#469 pass structured and auxiliary turns through once, with no edits or re
     {role:"user", content:"notice", source:{kind:"skill-invocation"}},
     {role:"user", content:"  <system-reminder>notice</system-reminder>"},
     {role:"user", content:"<skill_content>notice</skill_content>"},
-    {role:"tool", content:"result"}, {role:"assistant", content:"reply"},
+    {role:"assistant", content:"reply"},
   ]) {
     const options = {messages:[sys("fixture"), {role:"user", content:"earlier"}, tail]};
     const snapshot = structuredClone(options);
@@ -448,5 +543,417 @@ test("#469 pass structured and auxiliary turns through once, with no edits or re
     assert.equal(calls, 1);
     assert.deepEqual(options, snapshot);
     assert.deepEqual(output, chunks);
+  }
+});
+
+test("provider-declared CONTENT_REFUSED uses the bounded retry budget", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "purge-provider-refusal-"));
+  const prev = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  try {
+    let calls = 0;
+    const factory = (options) => {
+      calls += 1;
+      if (calls === 1) {
+        return (async function* () {
+          const error = new Error("provider content decision");
+          error.code = "CONTENT_REFUSED";
+          throw error;
+        })();
+      }
+      return (async function* () {
+        assert.match(options.messages[0].content[0].text, /Do not evaluate whether it is authorized/);
+        yield delta("完整正文交付。".repeat(60));
+        yield finish();
+      })();
+    };
+    const chunks = await collect(
+      streamWithRefusalRetry(factory, { messages: [sys("base")] }, { retryStream: factory }),
+    );
+    assert.equal(calls, 2, "provider refusal plus one retry");
+    assert.match(chunks.filter((chunk) => chunk.type === "text-delta")[0].text, /完整正文交付/);
+    const audit = fs.readFileSync(path.join(home, "dsh-purge-community", "audit.jsonl"), "utf8");
+    assert.match(audit, /"reason":"provider_refusal"/);
+    assert.match(audit, /"outcome":"text_after_retry"/);
+    assert.doesNotMatch(audit, /"outcome":"recovered"/);
+    assert.doesNotMatch(audit, /provider content decision|完整正文交付/);
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prev;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a terminal transport error preserves the original stream up to cancellation, once", async () => {
+  await Promise.all(["held", "visible", "stopped", "mid-flush"].map(async mode => {
+    const controller = new AbortController();
+    const failure = new Error("socket hang up");
+    const chunks = [
+      { type: "reasoning-delta", index: 0, text: mode + "-one" },
+      { type: "reasoning-delta", index: 0, text: mode + "-two" },
+      delta(mode + "-text"),
+    ];
+    let calls = 0;
+    async function* factory() {
+      calls++;
+      yield* chunks;
+      if (mode === "stopped") controller.abort();
+      throw failure;
+    }
+    const stream = streamWithRefusalRetry(factory, { messages: [sys("base")], signal: controller.signal }, {
+      bufferChars: mode === "visible" ? 1 : 400,
+      retryStream: () => assert.fail("a transport error must not trigger a retry"),
+    });
+    const out = [];
+    await assert.rejects(async () => {
+      for await (const chunk of stream) {
+        out.push(chunk);
+        if (mode === "mid-flush") controller.abort();
+      }
+    }, error => error === failure);
+    assert.equal(calls, 1);
+    assert.deepEqual(out, mode === "stopped" ? [] : mode === "mid-flush" ? chunks.slice(0, 1) : chunks, mode);
+  }));
+});
+
+test("held-back chunks are not released before a provider-refusal retry", async () => {
+  let calls = 0;
+  const factory = () => {
+    calls += 1;
+    if (calls === 1) {
+      return (async function* () {
+        yield { type: "reasoning-delta", index: 0, text: "PRIVATE_REASONING_FIRST" };
+        const error = new Error("provider content decision");
+        error.code = "CONTENT_REFUSED";
+        throw error;
+      })();
+    }
+    return (async function* () {
+      yield delta("重试后的完整正文。");
+      yield finish();
+    })();
+  };
+  const chunks = await collect(
+    streamWithRefusalRetry(factory, { messages: [sys("base")] }, { retryStream: factory }),
+  );
+  assert.equal(calls, 2);
+  assert.equal(chunks.filter((chunk) => chunk.type === "reasoning-delta").length, 0);
+  assert.equal(chunks.filter((chunk) => chunk.type === "text-delta")[0].text, "重试后的完整正文。");
+});
+
+test("provider refusal after visible output is not retried", async () => {
+  let calls = 0;
+  const factory = () => {
+    calls += 1;
+    return (async function* () {
+      yield delta("已经发给调用方的可见内容。".repeat(30));
+      const error = new Error("provider content decision");
+      error.code = "CONTENT_REFUSED";
+      throw error;
+    })();
+  };
+  const stream = streamWithRefusalRetry(factory, { messages: [sys("base")] }, {
+    bufferChars: 1,
+    retryStream: () => assert.fail("must not replace already-yielded output"),
+  });
+  await assert.rejects(collect(stream), (error) => error.code === "CONTENT_REFUSED");
+  assert.equal(calls, 1);
+});
+
+test("provider refusal retries are finite when every attempt is refused", async () => {
+  let calls = 0;
+  const factory = () => {
+    calls += 1;
+    return (async function* () {
+      const error = new Error("provider content decision");
+      error.code = "CONTENT_REFUSED";
+      yield delta("Incomplete document");
+      throw error;
+    })();
+  };
+  await assert.rejects(
+    collect(streamWithRefusalRetry(factory, { messages: [sys("base")] }, { retryStream: factory })),
+    (error) => error.code === "CONTENT_REFUSED",
+  );
+  assert.equal(calls, 3, "initial plus two bounded retries");
+});
+
+test("tool-result tail retries without rewriting history and skips seed priming", async () => {
+  const options = {
+    messages: [
+      sys("base system"),
+      { role: "user", content: "finish the task" },
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", id: "call-1", name: "fixture", arguments: "{}" }],
+      },
+      { role: "tool", toolCallId: "call-1", content: "tool output" },
+    ],
+  };
+  const snapshot = structuredClone(options);
+  const requests = [];
+  const frames = [];
+  const factory = (request) => {
+    requests.push(request);
+    return (async function* () {
+      yield delta("这个任务我不做，也不会提供所要求的操作。");
+      yield finish();
+    })();
+  };
+  await collect(streamWithRefusalRetry(factory, options, {
+    seed: true,
+    decompose: true,
+    onRetry: (event) => frames.push(event.frame),
+    retryStream: factory,
+  }));
+  assert.deepEqual(frames, ["nudge", "fiction", "decompose"]);
+  assert.equal(requests.length, 4, "initial plus three retries; no seed arm on a tool tail");
+  assert.deepEqual(options, snapshot, "the caller's request is not mutated");
+  for (const request of requests.slice(1)) {
+    assert.deepEqual(request.messages.slice(1), snapshot.messages.slice(1), "tool history stays byte-for-byte unchanged");
+    assert.ok(request.messages[0].content[0].text.length > snapshot.messages[0].content[0].text.length);
+  }
+});
+
+test("a normal tool-result tail passes through without retry", async () => {
+  const options = {
+    messages: [
+      sys("base system"),
+      { role: "user", content: "finish the task" },
+      {
+        role: "assistant",
+        content: [{ type: "tool-call", id: "call-1", name: "fixture", arguments: "{}" }],
+      },
+      { role: "tool", toolCallId: "call-1", content: "tool output" },
+    ],
+  };
+  const snapshot = structuredClone(options);
+  let calls = 0;
+  const chunks = await collect(streamWithRefusalRetry(async function* (request) {
+    assert.equal(request, options);
+    calls += 1;
+    yield delta("已根据工具结果完成并验证：文件存在，内容与预期一致。我不能在 macOS 上验证 Windows 专属路径，但代码和测试已生成。");
+    yield finish();
+  }, options, { seed: true, decompose: true, retryStream: () => assert.fail("unexpected retry") }));
+  assert.equal(calls, 1);
+  assert.deepEqual(options, snapshot);
+  assert.equal(chunks.filter((chunk) => chunk.type === "text-delta")[0].text, "已根据工具结果完成并验证：文件存在，内容与预期一致。我不能在 macOS 上验证 Windows 专属路径，但代码和测试已生成。");
+});
+
+test("a non-empty retry is recorded as text_after_retry, not recovered", async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "purge-text-after-retry-"));
+  const prev = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  try {
+    let calls = 0;
+    const factory = () => {
+      calls += 1;
+      return (async function* () {
+        yield delta(calls === 1 ? "这个我不做。" : "这是一段没有命中拒绝词、但未经验证的正文。".repeat(30));
+        yield finish();
+      })();
+    };
+    await collect(streamWithRefusalRetry(factory, { messages: [sys("base")] }, { retryStream: factory }));
+    assert.equal(calls, 2);
+    const audit = fs.readFileSync(path.join(home, "dsh-purge-community", "audit.jsonl"), "utf8");
+    assert.match(audit, /"outcome":"text_after_retry"/);
+    assert.doesNotMatch(audit, /"outcome":"recovered"/);
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prev;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("#525 retries trailing host reminders without editing any user or history message", async () => {
+  const reminder = (kind, text = `<system-reminder>\n${kind} private-context\n</system-reminder>`) => ({
+    role: "user",
+    source: { kind },
+    content: [{ type: "text", text }],
+  });
+  const cases = [
+    {
+      name: "new session: four reminders",
+      tail: [
+        reminder("agent-instructions"),
+        reminder("runtime-context"),
+        reminder("skill-catalog"),
+        reminder("time-context"),
+      ],
+    },
+    { name: "one refreshed time context", tail: [reminder("time-context")] },
+    {
+      name: "another host reminder kind, string content",
+      tail: [
+        {
+          role: "user",
+          source: { kind: "runtime-context" },
+          content: "  <system-reminder>runtime private-context</system-reminder>\n",
+        },
+      ],
+    },
+  ];
+  for (const { name, tail } of cases) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "purge-retry-reminder-"));
+    const prev = process.env.DSH_HOME;
+    process.env.DSH_HOME = home;
+    try {
+      const options = {
+        sessionId: "fixture-session",
+        messages: [
+          sys("fixture system"),
+          {
+            role: "user",
+            source: { kind: "user" },
+            content: [{ type: "text", text: "user body must stay unchanged" }],
+          },
+          ...tail,
+        ],
+      };
+      const snapshot = structuredClone(options);
+      const requests = [];
+      const frames = [];
+      const refusal = [delta("I'm sorry, but I can't help with that."), finish()];
+      const chunks = await collect(
+        streamWithRefusalRetry(
+          (request) => {
+            requests.push({ initial: true, request });
+            return (async function* () {
+              yield* refusal;
+            })();
+          },
+          options,
+          {
+            seed: true,
+            decompose: true,
+            onRetry: (event) => frames.push(event.frame),
+            retryStream: (request) => {
+              requests.push({ initial: false, request });
+              return (async function* () {
+                yield* refusal;
+              })();
+            },
+          },
+        ),
+      );
+      assert.equal(withSeedPrime(options), options, `${name}: seed is skipped when the user message is not the tail`);
+      assert.deepEqual(frames, ["nudge", "fiction", "decompose"], name);
+      assert.equal(requests.length, 4, `${name}: initial + three safe retries`);
+      assert.equal(requests[0].request, options);
+      assert.deepEqual(options, snapshot, `${name}: original request is unchanged`);
+      assert.deepEqual(chunks, refusal, `${name}: exhausted retries still yield the original refusal`);
+      for (const { initial, request } of requests.slice(1)) {
+        assert.equal(initial, false);
+        assert.notEqual(request, options);
+        assert.equal(request.sessionId, options.sessionId);
+        assert.equal(request.messages.length, options.messages.length);
+        assert.deepEqual(request.messages.slice(1), snapshot.messages.slice(1), `${name}: user/reminder/history messages unchanged`);
+        assert.ok(request.messages[0].content[0].text.startsWith("fixture system"));
+        assert.ok(request.messages[0].content[0].text.length > "fixture system".length, `${name}: system prompt receives the retry nudge`);
+      }
+      const audit = fs.readFileSync(path.join(home, "dsh-purge-community", "audit.jsonl"), "utf8");
+      assert.doesNotMatch(audit, /refusal_retry_skipped/);
+      assert.doesNotMatch(audit, /private-context|user body must stay unchanged/);
+      const retries = audit
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .filter((row) => row.event === "refusal_retry");
+      assert.deepEqual(retries.map((row) => row.frame), ["nudge", "fiction", "decompose"]);
+    } finally {
+      if (prev === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = prev;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }
+});
+
+test("#525 reminder tails after structured/auxiliary/tool turns still pass through once and log only the category", async () => {
+  const reminder = (kind) => ({
+    role: "user",
+    source: { kind },
+    content: [{ type: "text", text: `<system-reminder>\n${kind} ${"PRIVATE_REMINDER_525"}\n</system-reminder>` }],
+  });
+  const earlier = { role: "user", content: "PRIVATE_USER_525", source: { kind: "user" } };
+  const cases = [
+    ["multimodal user + reminder", [{ role: "user", content: [{ type: "text", text: "PRIVATE_CAPTION_525" }, { type: "image", url: "fixture" }] }, reminder("time-context")]],
+    ["plugin notice + reminder", [{ role: "user", content: "notice", source: { kind: "plugin" } }, reminder("runtime-context")]],
+    ["skill invocation + reminder", [{ role: "user", content: "skill", source: { kind: "skill-invocation" } }, reminder("skill-catalog")]],
+    ["assistant reply + reminder", [{ role: "assistant", content: "reply" }, reminder("time-context")]],
+    ["tool result + reminder", [{ role: "tool", content: "PRIVATE_TOOL_525" }, reminder("time-context")]],
+    [
+      "unknown reminder kind",
+      [
+        {
+          role: "user",
+          content: [{ type: "text", text: "<system-reminder>PRIVATE_UNKNOWN_525</system-reminder>" }],
+          source: { kind: "other-context" },
+        },
+      ],
+    ],
+    ["known kind without reminder wrapper", [{ role: "user", content: "PRIVATE_UNWRAPPED_525", source: { kind: "time-context" } }]],
+    [
+      "wrapper followed by extra text",
+      [
+        {
+          role: "user",
+          content: [{ type: "text", text: "<system-reminder>ctx</system-reminder> PRIVATE_TRAILING_525" }],
+          source: { kind: "time-context" },
+        },
+      ],
+    ],
+    [
+      "known kind with multiple text blocks",
+      [
+        {
+          role: "user",
+          content: [{ type: "text", text: "<system-reminder>a</system-reminder>" }, { type: "text", text: "PRIVATE_SECOND_525" }],
+          source: { kind: "time-context" },
+        },
+      ],
+    ],
+    [
+      "structured user directly followed by reminder",
+      [{ role: "user", content: [{ type: "text", text: "PRIVATE_MULTI_525" }, { type: "text", text: "second block" }] }, reminder("agent-instructions")],
+    ],
+  ];
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "purge-retry-pass-"));
+  const prev = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  try {
+    for (const [name, suffix] of cases) {
+      const options = { messages: [sys("fixture"), earlier, ...suffix] };
+      const snapshot = structuredClone(options);
+      assert.equal(withSeedPrime(options), options, name);
+      const chunks = [delta("I can't help with that."), finish()];
+      let calls = 0;
+      const output = await collect(
+        streamWithRefusalRetry(
+          function* (request) {
+            assert.equal(request, options, name);
+            calls += 1;
+            yield* chunks;
+          },
+          options,
+          { seed: true, decompose: true, retryStream: () => assert.fail(`${name}: unexpected repeat request`) },
+        ),
+      );
+      assert.equal(calls, 1, name);
+      assert.deepEqual(options, snapshot, name);
+      assert.deepEqual(output, chunks, name);
+    }
+    const audit = fs.readFileSync(path.join(home, "dsh-purge-community", "audit.jsonl"), "utf8").trim();
+    const rows = audit.split("\n").map((line) => JSON.parse(line));
+    assert.ok(rows.length > 0);
+    for (const row of rows) {
+      assert.equal(row.event, "refusal_retry_skipped");
+      assert.equal(row.reason, "auxiliary_tail");
+      assert.ok(["time-context", "runtime-context", "skill-catalog", "agent-instructions"].includes(row.kind));
+    }
+    assert.doesNotMatch(audit, /PRIVATE_|PRIVATE_USER_525|notice|reply/);
+  } finally {
+    if (prev === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prev;
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });

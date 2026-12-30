@@ -62,6 +62,70 @@ test('mergeInjectConfig：layers 的非法键被丢弃', () => {
   assert.deepEqual(next.layers, { main: false });
 });
 
+test('mergeInjectConfig：includeModels 白名单去空白、去重，可清空，非法类型不覆盖', () => {
+  const current = { enabled: true, includeModels: ['old-*'] };
+  const next = mergeInjectConfig(current, {
+    includeModels: [
+      ' deepseek-v4.1-flash* ',
+      'deepseek-v4-pro*',
+      'deepseek-v4.1-flash*',
+      '',
+    ],
+  });
+  assert.deepEqual(next.includeModels, ['deepseek-v4.1-flash*', 'deepseek-v4-pro*']);
+  assert.deepEqual(mergeInjectConfig(next, { includeModels: [] }).includeModels, []);
+  assert.deepEqual(
+    mergeInjectConfig(next, { includeModels: 'not-array' }).includeModels,
+    ['deepseek-v4.1-flash*', 'deepseek-v4-pro*'],
+  );
+  assert.deepEqual(
+    mergeInjectConfig(next, { includeModels: [123] }).includeModels,
+    ['deepseek-v4.1-flash*', 'deepseek-v4-pro*'],
+  );
+  assert.deepEqual(
+    mergeInjectConfig(next, { enabled: false }).includeModels,
+    ['deepseek-v4.1-flash*', 'deepseek-v4-pro*'],
+    '保存其它字段不丢白名单',
+  );
+});
+
+test('describeInjectConfig：呈现 includeModels 并纳入 revision', () => {
+  const described = describeInjectConfig({ enabled: true, includeModels: ['deepseek-v4.1-flash*'] });
+  assert.deepEqual(described.includeModels, ['deepseek-v4.1-flash*']);
+  assert.deepEqual(describeInjectConfig(undefined).includeModels, []);
+  const revA = describeInjectConfig({ enabled: true, includeModels: ['deepseek-v4.1-flash*'] }).revision;
+  const revB = describeInjectConfig({ enabled: true, includeModels: ['deepseek-v4-pro*'] }).revision;
+  assert.notEqual(revA, revB, '修改白名单会使旧 revision 失效');
+});
+
+test('writeInjectConfig：白名单经 configEditor 保存，过期 revision 被拒', async () => {
+  const entry = { options: { name: 'dsh-purge-community' } };
+  let stored = { enabled: true, includeModels: [] };
+  const editor = {
+    entries: () => [entry],
+    async edit(_entry, change) {
+      stored = change(stored);
+    },
+  };
+  const ctx = {
+    fiber: { entry },
+    get: (name) =>
+      name === 'loader' ? { entries: () => [entry] } : name === 'configEditor' ? editor : undefined,
+  };
+  const saved = await writeInjectConfig(ctx, {
+    includeModels: ['deepseek-v4.1-flash*', 'deepseek-v4-pro*'],
+  });
+  assert.equal(saved.ok, true);
+  assert.deepEqual(saved.config.includeModels, ['deepseek-v4.1-flash*', 'deepseek-v4-pro*']);
+  assert.deepEqual(stored.includeModels, ['deepseek-v4.1-flash*', 'deepseek-v4-pro*']);
+  const stale = await writeInjectConfig(ctx, {
+    includeModels: [],
+    expectedRevision: 'stale-revision',
+  }).catch((error) => error);
+  assert.equal(stale.code, 'PURGE_SETTINGS_CONFLICT');
+  assert.deepEqual(stored.includeModels, ['deepseek-v4.1-flash*', 'deepseek-v4-pro*']);
+});
+
 test('mergeInjectConfig：cur 为空或非法时返回干净对象', () => {
   assert.deepEqual(mergeInjectConfig(null, { excludeSessions: ['a'] }), { excludeSessions: ['a'] });
   assert.deepEqual(mergeInjectConfig('bad', {}), {});
@@ -163,6 +227,29 @@ test('DSH registry metadata only, preserving IDs across display name changes and
   const empty=scopePatch(live,{...body,base:scopeRevision(live),includePresets:[]},[]);
   assert.deepEqual(empty,{presetMode:'allowlist',includePresets:[]});
   assert.deepEqual(await listPresets({agentPresets:{list:()=>[],defaultId:'A'}}),[]);
+  const remote={presets:[{id:'ptc',isDefault:true},{id:'chat'}],legacyIds:['standard','cordis'],legacyEnabled:false,
+    unavailable:{standard:{id:'standard'},minimal:{id:'minimal'},cordis:{id:'standard'}}};
+  const modern={agentPresets:{remoteExportList:()=>remote}};
+  const roster=await listPresets(modern);
+  assert.deepEqual(roster.map(r=>[r.id,r.mode,r.hidden===true,r.isDefault]),[
+    ['ptc','agent',false,true],['chat','chat',false,false],['standard','legacy',true,false],
+    ['minimal','minimal',true,false],['cordis','creator',true,false],
+  ]);
+  const picked={...body,base:scopeRevision(live),includePresets:['cordis','minimal']};
+  assert.deepEqual(scopePatch(live,picked,roster).includePresets,picked.includePresets);
+  remote.presets.push({...remote.unavailable.standard,isDefault:false});
+  delete remote.unavailable.standard;
+  remote.legacyEnabled=true;
+  assert.equal((await listPresets(modern)).find(r=>r.id==='standard').hidden,undefined);
+  delete remote.unavailable.cordis;
+  remote.presets.push({id:'cordis',name:'自定义'},{id:'other',name:'智能体模式'});
+  const custom=await listPresets(modern);
+  assert.equal(custom.find(r=>r.id==='cordis').name,'自定义');
+  assert.equal(custom.find(r=>r.id==='cordis').mode,undefined);
+  assert.equal(custom.find(r=>r.id==='other').mode,undefined);
+  assert.deepEqual(await listPresets(ctx),[{id:'A',name:'改名',isDefault:false,broken:''},{id:'C',name:'本地',isDefault:false,broken:''}]);
+  for(const unavailable of [[],{bad:{id:'ptc'}},{chat:{id:'chat'}},{old:null}])
+    await assert.rejects(listPresets({agentPresets:{remoteExportList:()=>({...remote,unavailable})}}));
   for(const bad of [null,{},[{}],[{id:'A'},{id:'A'}]]) {
     data=bad;
     await assert.rejects(listPresets(ctx));
