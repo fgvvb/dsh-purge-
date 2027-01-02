@@ -12,7 +12,7 @@
 [![GitHub Forks](https://img.shields.io/github/forks/kingcharleslzy-ai/dsh-purge?style=flat&logo=github&label=Forks)](https://github.com/kingcharleslzy-ai/dsh-purge/forks)
 [![GitTrend 日榜第 18 名，2026 年 10 月 21 日](https://img.shields.io/static/v1?label=GitTrend%20Daily&message=%2318%20%C2%B7%202026-10-21&color=7354ad)](https://gittrend.io/repo/kingcharleslzy-ai/dsh-purge)
 
-当前版本 **1.9.13** · 适配 **DSH Desktop 0.4.0-rc.2**，兼容 **0.4.1-alpha.1 / 0.4.0-rc.1 / 0.4.0-alpha.1 / 0.3.0-rc.5** · [兼容范围](docs/compatibility.md) · [English](docs/README.en.md)
+当前版本 **1.9.18** · 适配 **DSH Desktop 0.4.0-rc.2**，兼容 **0.4.1-alpha.2 / 0.4.1-alpha.1 / 0.4.0-rc.1 / 0.4.0-alpha.1 / 0.3.0-rc.5** · [兼容范围](docs/compatibility.md) · [English](docs/README.en.md)
 
 ## 重大更新 · Purge Community 正式支持 dsh-go
 
@@ -20,9 +20,9 @@
 
 [手机安装、升级与重启](#dsh-go) · [实测版本与限制](docs/compatibility.md#dsh-go)
 
-**1.9.13 精简 both 注入、清理废弃字段并统一重试尾判定**　`both` 注入不再重复整份提示词，改为头部全文 + 尾部短锚（`head`/`tail` 行为不变）；`askNoBlock`、`permissionPatches` 从默认配置与设置 API 退场（旧 tuning 仍可读取，字段被忽略并清出有效配置；`extraPatches` 保留）；refusal-retry 的尾判定收敛为单一 `classifyRequestTail()`，保留 `latest-reminder`、多块 `agent-message`/`subagent-settled` 及 #469 pass-through 语义。默认提示词、推理档与其余 tuning 不变。
+**1.9.18 规则页支持调整 DSH 原生规则容量**　规则页可按当前实例与预设选择「跟随预设」、64 / 128 / 256 KiB 的原生规则容量，并展示候选文件合计、实际生效值与接近/超过上限提示；全局与项目规则各用一份预算，仅更新该预设内唯一可核验的原生规则组件，不改写预设、项目规则或共享宿主文件，旧的 96 KiB 自定义预设与白名单范围继续可用。默认提示词、推理档与 tuning 不变。
 
-[查看 1.9.13 发行说明](docs/releases/1.9.13.md) · [下载正式安装包](https://github.com/kingcharleslzy-ai/dsh-purge/releases/latest)
+[查看 1.9.18 发行说明](docs/releases/1.9.18.md) · [下载正式安装包](https://github.com/kingcharleslzy-ai/dsh-purge/releases/latest)
 
 **原项目与作者**：小杨 / YuJunZhiXue 是历史上游 dsh-purge 的作者署名。本仓库独立维护社区版，保留上游版权和 MIT 许可证。历史署名不代表对当前同名 GitHub 账号身份的核实。详见[署名记录](NOTICE.md)与[许可证](LICENSE)。
 
@@ -144,7 +144,7 @@ dsh-purge Community 是一个跑在你自己机器上的 Harness 附加组件。
 下面命令适用于**已经安装 `dsh` 命令、且使用 `web` profile 的 CLI/Web 用户**，在 macOS/Linux 终端或 Windows PowerShell 中运行。桌面版用户优先用上面的界面；不要为了安装插件再用 `npx` 下载另一套宿主。
 
 ```sh
-dsh plugin --profile web add "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.13/dsh-purge-community-1.9.13.tgz"
+dsh plugin --profile web add "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.18/dsh-purge-community-1.9.18.tgz"
 ```
 
 `web` 必须与实际启动的 profile 一致；自定义数据目录需要沿用该实例的 `DSH_HOME`。命令使用本次发行的固定版本 URL；不是 `npm install -g`，也不是安装裸 npm 包名。本项目通过 GitHub 发行，**不要替换成 `add dsh-purge` 或 `add dsh-purge-community`**。官方 CLI 的安装不会额外运行我们安装器的 Release SHA256 比对及迁移快照；需要这些功能时选方式三。[官方 CLI 安装说明](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.zh.md)
@@ -269,7 +269,7 @@ macOS 用 ⌘Q 退出，Windows 从系统托盘退出。dsh-go 请按下方说�
 | `purge-community audit [--limit n]` | 最近动作记录 |
 | `purge-community boost [on\|off]` | 尾部强化段开关 |
 | `purge-community preset [status\|install]` | `unrestricted` 预设落盘 |
-| `purge-community retry [on\|off]` | 拒答自动重试开关，默认关闭，与面板共用设置 |
+| `purge-community retry [on\|off]` | 拒答自动重试开关，默认开启，与面板共用设置 |
 | `purge-community usage` / `prune` | 备份占用与清理 |
 | `purge-community backup` / `rollback <id>` | 快照 / 回滚插件 |
 
@@ -281,7 +281,7 @@ macOS 用 ⌘Q 退出，Windows 从系统托盘退出。dsh-go 请按下方说�
 
 | 组件 | 值 |
 | --- | --- |
-| 插件 | `dsh-purge-community` 1.9.13 |
+| 插件 | `dsh-purge-community` 1.9.18 |
 | 已验证宿主 | DSH Desktop [0.4.1-alpha.1 / 0.4.0-rc.2 / 0.4.0-rc.1 / 0.4.0-alpha.1 / 0.3.0-rc.5 / 0.3.0-rc.4 / 0.3.0-rc.3 / 0.3.0-rc.2 / 0.3.0-rc.1](docs/compatibility.md) / 0.2.2-rc.3 / 0.2.2-rc.2 / 0.2.2-rc.1 / 0.2.1-rc.1 / 0.2.1-rc.2 / 0.2.1-rc.3 / 0.2.1-rc.5 |
 | 0.2.2-rc.2 | 历史 macOS 版本补丁回归零漂移；Windows 仅验证预设卡片与启动诊断，未复测补丁。 |
 | Android | [dsh-go 2.3.3](#dsh-go) · 本机 DSH 0.3.0-rc.2 和 SSH 连接远端 DSH Web 0.3.0-rc.5 |
@@ -354,19 +354,19 @@ npm run smoke            # 发行包冒烟
   </tr>
   <tr>
     <td align="center" width="120"><a href="https://github.com/BiaoQingshua1-st4ck"><img src="https://avatars.githubusercontent.com/u/371778133?s=112" width="56" height="56" alt="BiaoQingshua1-st4ck" /><br /><sub>BiaoQingshua1-st4ck</sub></a></td>
+    <td align="center" width="120"><a href="https://github.com/bluetomlee"><img src="https://avatars.githubusercontent.com/u/3226165?s=112" width="56" height="56" alt="bluetomlee" /><br /><sub>bluetomlee</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/brixtonpham"><img src="https://avatars.githubusercontent.com/u/117471232?s=112" width="56" height="56" alt="brixtonpham" /><br /><sub>brixtonpham</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/Cans518"><img src="https://avatars.githubusercontent.com/u/52856665?s=112" width="56" height="56" alt="Cans518" /><br /><sub>Cans518</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/Chsw-CC"><img src="https://avatars.githubusercontent.com/u/124874801?s=112" width="56" height="56" alt="Chsw-CC" /><br /><sub>Chsw-CC</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/cracer4869"><img src="https://avatars.githubusercontent.com/u/46320829?s=112" width="56" height="56" alt="cracer4869" /><br /><sub>cracer4869</sub></a></td>
-    <td align="center" width="120"><a href="https://github.com/DaisySG297"><img src="https://avatars.githubusercontent.com/u/112378653?s=112" width="56" height="56" alt="DaisySG297" /><br /><sub>DaisySG297</sub></a></td>
   </tr>
   <tr>
+    <td align="center" width="120"><a href="https://github.com/DaisySG297"><img src="https://avatars.githubusercontent.com/u/112378653?s=112" width="56" height="56" alt="DaisySG297" /><br /><sub>DaisySG297</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/dengxiangtian114-cloud"><img src="https://avatars.githubusercontent.com/u/271215502?s=112" width="56" height="56" alt="dengxiangtian114-cloud" /><br /><sub>dengxiangtian114-cloud</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/djs11eee-png"><img src="https://avatars.githubusercontent.com/u/357155267?s=112" width="56" height="56" alt="djs11eee-png" /><br /><sub>djs11eee-png</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/dropcake333"><img src="https://avatars.githubusercontent.com/u/291205689?s=112" width="56" height="56" alt="dropcake333" /><br /><sub>dropcake333</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/Ethan-Wang-dev"><img src="https://avatars.githubusercontent.com/u/321820609?s=112" width="56" height="56" alt="Ethan-Wang-dev" /><br /><sub>Ethan-Wang-dev</sub></a></td>
     <td align="center" width="120"><a href="https://github.com/Evil-king"><img src="https://avatars.githubusercontent.com/u/22090447?s=112" width="56" height="56" alt="Evil-king" /><br /><sub>Evil-king</sub></a></td>
-    <td align="center" width="120"><a href="https://github.com/fgvvb"><img src="https://avatars.githubusercontent.com/u/353058863?s=112" width="56" height="56" alt="fgvvb" /><br /><sub>fgvvb</sub></a></td>
   </tr>
   <tr>
     <td align="center" width="120"><a href="https://github.com/fomaper"><img src="https://avatars.githubusercontent.com/u/38674512?s=112" width="56" height="56" alt="fomaper" /><br /><sub>fomaper</sub></a></td>
@@ -426,6 +426,6 @@ DSH Store 申请必须填写 **Plugin path：`.`**，安装根目录的 `dsh-pur
 
 [上下文压缩](docs/compaction-guard.md)默认交给 DSH。需要在原会话继续时，可在「状态」开启「自动兜底（本地）」。原生摘要被拒或超限时，本地摘录由 DSH 验证后写入当前会话，可能遗漏细节。排查问题可在「状态 → 高级选项」选择「仅记录压缩失败」。白名单模式仅处理勾选的预设。
 
-「状态 → 会话容错」中的「拒答自动重试」默认关闭，升级保留已有选择。开启后可能增加请求次数和等待时间。「新会话默认 Off」只影响之后新建的桌面会话，关闭时仅恢复当前实例为该模型保存的原档位。没有记录或你已手动改档时，保留 DSH 设置。两个开关互不联动。白名单模式和非桌面实例不能修改共享推理档。
+「状态 → 会话容错」中的「拒答自动重试」默认开启（`tuning.json` 的 `refusalRetry`，保存 `false` 可关闭），升级保留已有选择。开启后可能增加请求次数和等待时间。「新会话默认 Off」只影响之后新建的桌面会话，关闭时仅恢复当前实例为该模型保存的原档位。没有记录或你已手动改档时，保留 DSH 设置。两个开关互不联动。白名单模式和非桌面实例不能修改共享推理档。
 
 「思考链早停」随拒答自动重试一起生效，默认开启；模型在思考前 900 字内出现明确拒绝决策时会提前中止并重试，可在面板关闭，窗口可在 `tuning.json` 用 `reasoningPrefixChars`（128–8000）调整。「去宿主指纹」默认关闭，开启后从系统提示、运行上下文和工具描述中移除 DeepSeek Harness 名称与本机路径；不改 User-Agent，已开始的会话可能保留之前提交的宿主说明，建议在新会话启用。
